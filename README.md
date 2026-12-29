@@ -1,13 +1,13 @@
 # playwright-worktree
 
+[![Version](https://img.shields.io/npm/v/playwright-worktree.svg?label=version&color=2563eb)](https://www.npmjs.com/package/playwright-worktree)
+[![Monthly npm downloads](https://img.shields.io/npm/dm/playwright-worktree.svg?label=downloads&color=0f766e)](https://www.npmjs.com/package/playwright-worktree)
+[![Tests](https://img.shields.io/github/actions/workflow/status/D2ubleAA/playwright-worktree/ci.yml?branch=main&label=tests)](https://github.com/D2ubleAA/playwright-worktree/actions/workflows/ci.yml)
+[![ISC license](https://img.shields.io/npm/l/playwright-worktree.svg?label=license&color=6554c0)](https://github.com/D2ubleAA/playwright-worktree/blob/main/LICENSE)
+
 **Stop Playwright tests from passing against the wrong build.**
 
-[![npm version](https://img.shields.io/npm/v/playwright-worktree.svg?color=cb3837)](https://www.npmjs.com/package/playwright-worktree)
-[![Windows and Linux tests](https://github.com/D2ubleAA/playwright-worktree/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/D2ubleAA/playwright-worktree/actions/workflows/ci.yml)
-[![Zero runtime dependencies](https://img.shields.io/badge/runtime%20dependencies-0-087f5b)](https://github.com/D2ubleAA/playwright-worktree/blob/main/package.json)
-[![MIT license](https://img.shields.io/badge/license-MIT-3961a8)](https://github.com/D2ubleAA/playwright-worktree/blob/main/LICENSE)
-
-Run end-to-end tests in **parallel Git worktrees** without sharing a port or a report directory. Verify the HTML and JavaScript Chromium actually receives against your **Vite build**, locally or on a **CI preview deployment**.
+Zero runtime dependencies. Run end-to-end tests in **parallel Git worktrees** without sharing a port or a report directory. Verify the HTML and JavaScript Chromium actually receives against your **Vite build**, locally or on a **CI preview deployment**.
 
 ```sh
 npx playwright-worktree demo
@@ -124,6 +124,12 @@ npx playwright-worktree run --url https://preview.example.com/ --manifest ./expe
 
 [Copy a GitHub Actions workflow](https://github.com/D2ubleAA/playwright-worktree/blob/main/docs/WORKFLOWS.md#github-actions) · [Use a monorepo or multiple agents](https://github.com/D2ubleAA/playwright-worktree/blob/main/docs/WORKFLOWS.md#worktrees-agents-and-monorepos)
 
+## Verify CSS from the same build
+
+When an old stylesheet could hide a checkout button, run `npx playwright-worktree run --stylesheets`. The preflight compares same-origin stylesheet links with the build manifest. The browser guard also checks stylesheets loaded during the test. A different file at the expected URL reports `STYLESHEET_CHANGED`.
+
+Use `--stylesheets` on `verify` for preflight only, or pass `stylesheets: true` to `verify()` and `observeContext()`. The default remains HTML and JavaScript. External stylesheets are outside the check.
+
 ## What do I need to install?
 
 | Command  | Purpose                                        | Requirements beyond Node.js                               |
@@ -152,4 +158,4 @@ The reference must come from the intended build. HTML must be byte-identical aft
 
 [Error codes and coverage](https://github.com/D2ubleAA/playwright-worktree/blob/main/docs/EVIDENCE.md) · [TypeScript API](https://github.com/D2ubleAA/playwright-worktree/blob/main/docs/API.md) · [Report an issue](https://github.com/D2ubleAA/playwright-worktree/issues) · [Contributing](https://github.com/D2ubleAA/playwright-worktree/blob/main/CONTRIBUTING.md) · [Changelog](https://github.com/D2ubleAA/playwright-worktree/blob/main/CHANGELOG.md)
 
-Independent MIT-licensed project by [AlexGF](https://github.com/D2ubleAA). Unaffiliated with Microsoft and the Vite team.
+Independent ISC-licensed project by [AlexGF](https://github.com/D2ubleAA). Unaffiliated with Microsoft and the Vite team.

@@ -39,7 +39,7 @@ The container runs the release rehearsal. No npm credentials are copied into the
 1. Review the version, changelog, license, author, optional peer ranges and package metadata. Keep the standalone commands dependency-free. The tarball test checks the installation tree.
 2. Run `npm audit` and `npm run release:check`. The latter ends with a dry run. Inspect the npm file list and package size.
 3. Create the distributable with `npm pack`. Inspect the tarball before publishing. The npm package includes compiled JavaScript, declarations, documentation and the checkout example.
-4. For an authorized release from an authenticated npm account with publishing rights, run `npm publish ./playwright-worktree-0.1.0.tgz --access public` for this version. Replace the filename for future versions. This is the live publication step.
+4. For an authorized release from an authenticated npm account with publishing rights, run `npm publish ./playwright-worktree-0.2.0.tgz --access public` for this version. Replace the filename for future versions. This is the live publication step.
 5. Verify the published version using `npm view playwright-worktree version` and test the public package in an empty directory.
 
 The repository does not publish on push or on a tag. Do not commit credentials, local output, manifests or test reports.

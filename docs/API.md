@@ -79,6 +79,7 @@ npx playwright-worktree run --url https://preview.example.com/shop/ --manifest .
 | `--port N`           | Local preview only. Zero, the default, lets the OS allocate a port. A busy explicit port is an error.    |
 | `--report-dir DIR`   | Parent of a new UUID folder for each run. Defaults to `.playwright-worktree`.                            |
 | `--timeout MS`       | Positive integer for HTTP preflight, default 15000. Set Playwright timeouts separately.                  |
+| `--stylesheets`      | Also compare same-origin CSS during preflight and browser observation. Available for `verify` and `run`. |
 | `--mode strict`      | Default. Stop on bad preflight and require complete evidence for every executed attempt.                 |
 | `--mode warn`        | Print identity warnings and preserve the ordinary test result. Use for evaluation in a safe environment. |
 | `--`                 | Forward subsequent arguments to the local Playwright Test CLI, without a shell.                          |
@@ -116,7 +117,7 @@ try {
 | `readManifest(file)`                                          | Reads and validates a reference JSON file.                                       |
 | `validateManifest(value)`                                     | Returns a typed manifest or throws for invalid schema, file paths or duplicates. |
 | `startPreview({ dir, manifest, port? })`                      | Resolves an object with `url` and asynchronous `close()`. Binds to 127.0.0.1.    |
-| `verify({ manifest, url, timeout? })`                         | Returns HTTP evidence. Inspect `status` explicitly. Invalid inputs can throw.    |
+| `verify({ manifest, url, timeout?, stylesheets? })`           | Returns HTTP evidence. Inspect `status` explicitly. Invalid inputs can throw.    |
 | `message(evidence)`, `guidance`                               | Human-readable diagnostics and the error-code dictionary.                        |
 | `withWorktree(config)`                                        | Applies managed settings to the final Playwright configuration.                  |
 
@@ -138,7 +139,7 @@ const url = 'https://preview.example.com/';
 const browser = await chromium.launch();
 try {
   const context = await browser.newContext({ serviceWorkers: 'block' });
-  const stop = observeContext(context, { manifest, url });
+  const stop = observeContext(context, { manifest, url, stylesheets? });
   const page = await context.newPage();
   await page.goto(url);
   const evidence = await stop();

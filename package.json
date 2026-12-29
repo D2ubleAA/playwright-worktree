@@ -1,6 +1,6 @@
 {
   "name": "playwright-worktree",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Run Playwright tests in parallel Git worktrees. Isolate ports and catch stale Vite builds, wrong servers and mixed JavaScript in CI. Zero runtime dependencies.",
   "keywords": [
     "playwright",
@@ -26,7 +26,7 @@
     "cli",
     "zero-dependencies"
   ],
-  "license": "MIT",
+  "license": "ISC",
   "author": "AlexGF (https://github.com/D2ubleAA)",
   "repository": {
     "type": "git",
@@ -104,7 +104,7 @@
     "@playwright/test": "1.66.1",
     "@types/node": "^22.0.0",
     "prettier": "3.10.3",
-    "typescript": "6.0.3",
+    "typescript": "7.1.2",
     "vite": "8.4.6"
   }
 }

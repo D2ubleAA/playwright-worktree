@@ -16,6 +16,7 @@ export interface Summary {
   documents: number;
   scripts: number;
   externalScripts: number;
+  stylesheets?: number;
   issues: Partial<Record<Code, number>>;
 }
 export default class WorktreeReporter implements Reporter {
@@ -32,6 +33,7 @@ export default class WorktreeReporter implements Reporter {
     documents: 0,
     scripts: 0,
     externalScripts: 0,
+    ...(this.session.stylesheets ? { stylesheets: 0 } : {}),
     issues: {},
   };
 
@@ -61,6 +63,7 @@ export default class WorktreeReporter implements Reporter {
       evidence.schema !== 1 ||
       evidence.buildId !== s.buildId ||
       !['verified', 'mismatch', 'unverified'].includes(evidence.status) ||
+      (this.session.stylesheets && !Number.isSafeInteger(evidence.stylesheets)) ||
       !Array.isArray(evidence.issues)
     ) {
       s.unverified++;
@@ -70,6 +73,7 @@ export default class WorktreeReporter implements Reporter {
     s[evidence.status]++;
     s.documents += evidence.documents;
     s.scripts += evidence.scripts;
+    if (s.stylesheets !== undefined) s.stylesheets += evidence.stylesheets ?? 0;
     s.externalScripts += evidence.externalScripts;
     for (const i of evidence.issues) if (Object.hasOwn(guidance, i.code)) this.issue(i.code);
   }

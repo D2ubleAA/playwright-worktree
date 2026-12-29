@@ -272,3 +272,37 @@ test('the HTTP demo can run without browser downloads', async (t) => {
   assert.equal(JSON.parse(result.stdout).steps.length, 5);
   assert.equal(uuid().length, 36);
 });
+
+test('stylesheet verification is optional and ignores external, alternate and inactive links', async (t) => {
+  const app = await fixture(t, '/shop/');
+  const css = join(app.dir, 'theme.css');
+  await writeFile(css, 'body { color: red }');
+  const html =
+    app.html +
+    '<link rel="Preload StyleSheet" href="theme.css?v=1#fragment">' +
+    '<link rel="stylesheet" href="https://example.invalid/ignore.css">' +
+    '<link rel="alternate stylesheet" href="unused.css"><link disabled rel="stylesheet" href="unused.css">' +
+    '<template><link rel="stylesheet" href="inert.css"></template>';
+  await writeFile(join(app.dir, 'index.html'), html);
+  app.manifest = await createManifest(app.dir, app.manifest.id, '/shop/');
+  const url = await preview(t, app);
+  const target = { url, manifest: app.manifest, stylesheets: true };
+  const verified = await verify(target);
+  assert.equal(verified.status, 'verified');
+  assert.equal(verified.scripts, 1);
+  assert.equal(verified.stylesheets, 1);
+  await writeFile(css, 'body { color: blue }');
+  assert.equal((await verify({ url, manifest: app.manifest })).status, 'verified');
+  const mixed = await verify(target);
+  assert.equal(mixed.status, 'mismatch');
+  assert.equal(mixed.issues[0].code, 'STYLESHEET_CHANGED');
+  assert.ok(!JSON.stringify(mixed).includes('theme.css'));
+  const incomplete = new Monitor(target);
+  const key = {};
+  await incomplete.document(key, url, async () => Buffer.from(html));
+  await incomplete.script(key, url + 'entry.js', async () => Buffer.from(app.script));
+  assert.equal(incomplete.finish().issues[0].code, 'MISSING_STYLESHEET');
+  const unknown = new Monitor(target);
+  await unknown.asset(key, url + 'other.css', async () => Buffer.from(''), true);
+  assert.equal(unknown.finish().issues[0].code, 'UNKNOWN_STYLESHEET');
+});

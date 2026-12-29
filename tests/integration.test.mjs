@@ -270,3 +270,30 @@ test('the browser demo is self-contained and exercises all five controls', async
   assert.equal(output.engine, 'Chromium');
   assert.equal(output.steps.length, 5);
 });
+
+test('stylesheet checks reach both the HTTP verifier and the browser guard', async (t) => {
+  const dir = await app(t);
+  await writeFile(
+    join(dir, 'main.js'),
+    "import './theme.css'; document.querySelector('#result').textContent='Ready';",
+  );
+  await writeFile(join(dir, 'theme.css'), 'body{color: red}');
+  const built = await cli(dir, ['build', '--out-dir', 'built', '--manifest', 'expected.json']);
+  assert.equal(built.code, 0, log(built));
+  const result = await cli(dir, [...args, '--stylesheets']);
+  assert.equal(result.code, 0, log(result));
+  assert.equal((await browser(dir, result)).stylesheets, 1);
+  const manifest = await readManifest(join(dir, 'expected.json'));
+  const css = manifest.files.find((f) => f.path.endsWith('.css'));
+  const preview = await startPreview({ dir: join(dir, 'built'), manifest });
+  t.after(() => preview.close());
+  await writeFile(join(dir, 'built', css.path), 'body{color: blue}');
+  const flags = ['verify', '--url', preview.url, '--manifest', 'expected.json', '--json'];
+  assert.equal((await cli(dir, flags)).code, 0);
+  const checked = await cli(dir, [...flags, '--stylesheets']);
+  assert.equal(checked.code, 2, log(checked));
+  assert.equal(JSON.parse(checked.stdout).issues[0].code, 'STYLESHEET_CHANGED');
+  const warned = await cli(dir, [...args, '--stylesheets', '--mode', 'warn']);
+  assert.equal(warned.code, 0, log(warned));
+  assert.equal((await browser(dir, warned)).issues.STYLESHEET_CHANGED, 1);
+});

@@ -25,7 +25,7 @@ test('HTML scanner skips comments, templates, script strings and other inert tex
     <script nomodule src="legacy.js"></script>
     <script type=module src=/main.js></script>
  `);
-  assert.deepEqual(doc, { ids: ['real'], scripts: ['/main.js'], base: undefined });
+  assert.deepEqual(doc, { stylesheets: [], ids: ['real'], scripts: ['/main.js'], base: undefined });
 });
 
 test('static HTML covers the first base, attribute order, duplicate attributes and escaped URLs', () => {
@@ -33,7 +33,12 @@ test('static HTML covers the first base, attribute order, duplicate attributes a
  <meta content='B' name='playwright-worktree' content='A'>
  <script TYPE="MODULE" data-attr="x>y" SRC="entry&#46;js?a=1&amp;b=2" src="old"></script>
  <script src="&#x2f;js&#47;bundle.js"></script>`);
-  assert.deepEqual(doc, { ids: ['B'], base: '/shop/', scripts: ['entry.js?a=1&b=2', '/js/bundle.js'] });
+  assert.deepEqual(doc, {
+    stylesheets: [],
+    ids: ['B'],
+    base: '/shop/',
+    scripts: ['entry.js?a=1&b=2', '/js/bundle.js'],
+  });
 });
 test('a malformed document cannot establish a trusted target', () => {
   for (const markup of [

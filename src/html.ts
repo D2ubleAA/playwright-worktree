@@ -43,6 +43,7 @@ export function inspectDocument(body: Uint8Array) {
   const html = Buffer.from(body.buffer, body.byteOffset, body.byteLength).toString('utf8');
   const ids: string[] = [];
   const scripts: string[] = [];
+  const stylesheets: string[] = [];
   let base: string | undefined;
   let templates = 0;
   let cursor = 0;
@@ -113,6 +114,11 @@ export function inspectDocument(body: Uint8Array) {
     if (!templates) {
       if (tag === 'meta' && attrs.get('name') === marker) ids.push(attrs.get('content') ?? '');
       if (tag === 'base') base ??= attrs.get('href');
+      if (tag === 'link' && !attrs.has('disabled')) {
+        const rel = (attrs.get('rel') ?? '').toLowerCase().split(/\s+/);
+        const href = attrs.get('href');
+        if (href && rel.includes('stylesheet') && !rel.includes('alternate')) stylesheets.push(href);
+      }
       const src = attrs.get('src');
       if (
         tag === 'script' &&
@@ -130,5 +136,5 @@ export function inspectDocument(body: Uint8Array) {
       cursor = match.index;
     }
   }
-  return { ids, scripts, base };
+  return { ids, scripts, stylesheets, base };
 }

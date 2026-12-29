@@ -7,6 +7,7 @@ export interface Runtime {
   reportDir: string;
   buildId: string;
   mode: 'strict' | 'warn';
+  stylesheets?: boolean;
 }
 export function runtime(): Runtime | undefined {
   const raw = process.env.PLAYWRIGHT_WORKTREE_SESSION;

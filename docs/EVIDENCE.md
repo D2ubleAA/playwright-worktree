@@ -67,3 +67,11 @@ The standalone HTML reader targets the static output Vite produces. It handles q
 ## Cleanup
 
 The CLI closes the preview it created and removes its temporary build and reference copy during normal completion and handled failures. It does not stop any process on a user-supplied URL or an occupied port. Completed reports are intentionally retained under their run identifiers. CI can expire them using its own artifact policy. A forced OS termination can leave temporary files.
+
+## Optional stylesheets
+
+With `--stylesheets`, the preflight checks explicit same-origin stylesheet links, excluding disabled and alternate sheets. It does not recursively fetch CSS imports. The browser also compares stylesheets it actually receives, including lazy ones. The optional `stylesheets` counter is separate from the script count. Each navigation needs its own responses.
+
+- `STYLESHEET_CHANGED` indicates bytes from a different build.
+- `UNKNOWN_STYLESHEET` identifies an in-scope sheet absent from the reference.
+- `MISSING_STYLESHEET` indicates incomplete evidence for an expected link.

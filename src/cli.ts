@@ -14,7 +14,7 @@ Verify the build your browser actually loaded.
   playwright-worktree demo [--browser] [--json]
   playwright-worktree doctor [--root DIR] [--config FILE] [--json] [--fail-on-risk]
   playwright-worktree build --out-dir DIR --manifest FILE [--root DIR] [--vite-config FILE]
-  playwright-worktree verify --url URL --manifest FILE [--timeout MS] [--json]
+  playwright-worktree verify --url URL --manifest FILE [--timeout MS] [--stylesheets] [--json]
   playwright-worktree run [options] [-- Playwright test arguments]
 
 Run options
@@ -25,6 +25,7 @@ Run options
   --port NUMBER        Bind a specific local port, defaults to an OS-assigned port
   --report-dir DIR     Parent of per-run reports, defaults to .playwright-worktree
   --timeout MS         HTTP preflight timeout, defaults to 15000
+  --stylesheets        Check linked and observed same-origin CSS
   --mode strict|warn   Block incomplete verification by default
 
 Wrap your Playwright config in withWorktree() and import test from
@@ -51,8 +52,19 @@ async function main(argv: string[]) {
     doctor: ['root', 'config', 'json', 'fail-on-risk'],
     demo: ['browser', 'json'],
     build: ['root', 'out-dir', 'manifest', 'vite-config'],
-    verify: ['url', 'manifest', 'timeout', 'json'],
-    run: ['root', 'dir', 'url', 'manifest', 'port', 'report-dir', 'mode', 'timeout', 'vite-config'],
+    verify: ['stylesheets', 'url', 'manifest', 'timeout', 'json'],
+    run: [
+      'stylesheets',
+      'root',
+      'dir',
+      'url',
+      'manifest',
+      'port',
+      'report-dir',
+      'mode',
+      'timeout',
+      'vite-config',
+    ],
   };
   if (!Object.hasOwn(options, command))
     throw new Error('Unknown command. Run playwright-worktree --help.');
@@ -66,7 +78,9 @@ async function main(argv: string[]) {
       options: Object.fromEntries(
         options[command]!.map((k) => [
           k,
-          { type: ['browser', 'json', 'fail-on-risk'].includes(k) ? 'boolean' : 'string' },
+          {
+            type: ['stylesheets', 'browser', 'json', 'fail-on-risk'].includes(k) ? 'boolean' : 'string',
+          },
         ]),
       ),
     }).values;
@@ -144,6 +158,7 @@ async function main(argv: string[]) {
   }
   if (command === 'verify') {
     const report = await verify({
+      stylesheets: values.stylesheets === true,
       url: requireOption('url'),
       manifest: await readManifest(requireOption('manifest')),
       timeout,
@@ -155,6 +170,7 @@ async function main(argv: string[]) {
   const mode = string('mode') ?? 'strict';
   if (mode !== 'strict' && mode !== 'warn') throw new Error('Choose --mode strict or --mode warn.');
   return run({
+    stylesheets: values.stylesheets === true,
     root,
     viteConfig,
     mode,

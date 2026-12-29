@@ -17,6 +17,7 @@ interface RunOptions {
   port?: number;
   reportDir?: string;
   mode: 'strict' | 'warn';
+  stylesheets?: boolean;
   timeout: number;
   viteConfig?: string;
   args: string[];
@@ -131,7 +132,12 @@ export async function run(options: RunOptions) {
         buildId +
         (preview ? ' on port ' + address.port : ' on the supplied preview'),
     );
-    const check = await verify({ url: address.href, manifest: expected, timeout });
+    const check = await verify({
+      url: address.href,
+      manifest: expected,
+      timeout,
+      stylesheets: options.stylesheets,
+    });
     preflight = check.status;
     await save('preflight.json', check);
     if (check.status !== 'verified') {
@@ -139,7 +145,7 @@ export async function run(options: RunOptions) {
       if (mode === 'strict') return exit;
     }
     const testExit = await launch(
-      { url: address.href, manifestPath, reportDir, buildId, mode },
+      { url: address.href, manifestPath, reportDir, buildId, mode, stylesheets: options.stylesheets },
       args,
       controller.signal,
     );
@@ -159,6 +165,7 @@ export async function run(options: RunOptions) {
         ' documents · ' +
         browser.scripts +
         ' scripts · ' +
+        (options.stylesheets ? String(browser.stylesheets ?? 0) + ' stylesheets · ' : '') +
         browser.attempts +
         ' attempts',
     );

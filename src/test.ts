@@ -12,7 +12,8 @@ export function observeContext(context: BrowserContext, target: Target): () => P
   const listen = (response: Response) => {
     const req = response.request();
     const kind = req.resourceType();
-    if (kind !== 'document' && kind !== 'script') return;
+    const style = kind === 'stylesheet';
+    if (kind !== 'document' && kind !== 'script' && !(target.stylesheets && style)) return;
     if (response.status() >= 300 && response.status() <= 399 && response.status() !== 304) return;
     try {
       const frame = req.frame();
@@ -25,7 +26,7 @@ export function observeContext(context: BrowserContext, target: Target): () => P
       const p =
         kind === 'document'
           ? monitor.document(key, response.url(), read)
-          : monitor.script(key, response.url(), read);
+          : monitor.asset(key, response.url(), read, style);
       pending.add(p);
       void p.finally(() => pending.delete(p));
     } catch {
@@ -51,7 +52,11 @@ export const test = base.extend<{ worktreeGuard: void }>({
       const manifest = await readManifest(session.manifestPath);
       if (manifest.id !== session.buildId)
         throw new Error('The build reference changed during this run.');
-      const stop = observeContext(context, { manifest, url: session.url });
+      const stop = observeContext(context, {
+        manifest,
+        url: session.url,
+        stylesheets: session.stylesheets,
+      });
       try {
         await use();
       } finally {
