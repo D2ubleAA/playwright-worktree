@@ -3,7 +3,7 @@
 [![Version](https://img.shields.io/npm/v/playwright-worktree.svg?label=version&color=2563eb)](https://www.npmjs.com/package/playwright-worktree)
 [![Monthly npm downloads](https://img.shields.io/npm/dm/playwright-worktree.svg?label=downloads&color=0f766e)](https://www.npmjs.com/package/playwright-worktree)
 [![Tests](https://img.shields.io/github/actions/workflow/status/D2ubleAA/playwright-worktree/ci.yml?branch=main&label=tests)](https://github.com/D2ubleAA/playwright-worktree/actions/workflows/ci.yml)
-[![ISC license](https://img.shields.io/npm/l/playwright-worktree.svg?label=license&color=6554c0)](https://github.com/D2ubleAA/playwright-worktree/blob/main/LICENSE)
+[![ISC license](https://img.shields.io/npm/l/playwright-worktree.svg?label=license&color=6554c0&style=flat)](https://github.com/D2ubleAA/playwright-worktree/blob/main/LICENSE)
 
 **Stop Playwright tests from passing against the wrong build.**
 
