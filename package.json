@@ -1,0 +1,110 @@
+{
+  "name": "playwright-worktree",
+  "version": "0.1.0",
+  "description": "Run Playwright tests in parallel Git worktrees. Isolate ports and catch stale Vite builds, wrong servers and mixed JavaScript in CI. Zero runtime dependencies.",
+  "keywords": [
+    "playwright",
+    "playwright-test",
+    "git-worktree",
+    "worktree",
+    "worktrees",
+    "vite",
+    "vite-plugin",
+    "vite-preview",
+    "e2e",
+    "end-to-end-testing",
+    "test-isolation",
+    "parallel",
+    "parallel-testing",
+    "ports",
+    "webserver",
+    "preview-deployments",
+    "ci",
+    "github-actions",
+    "ai-agents",
+    "typescript",
+    "cli",
+    "zero-dependencies"
+  ],
+  "license": "MIT",
+  "author": "AlexGF (https://github.com/D2ubleAA)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/D2ubleAA/playwright-worktree.git"
+  },
+  "homepage": "https://github.com/D2ubleAA/playwright-worktree#readme",
+  "bugs": {
+    "url": "https://github.com/D2ubleAA/playwright-worktree/issues"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./test": {
+      "types": "./dist/test.d.ts",
+      "default": "./dist/test.js"
+    },
+    "./vite": {
+      "types": "./dist/vite.d.ts",
+      "default": "./dist/vite.js"
+    },
+    "./reporter": {
+      "types": "./dist/reporter.d.ts",
+      "default": "./dist/reporter.js"
+    }
+  },
+  "bin": {
+    "playwright-worktree": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "docs",
+    "examples",
+    "CHANGELOG.md"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "check": "tsc --noEmit",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "npm run build && npm run test:unit && npm run test:integration",
+    "test:unit": "node --test tests/unit.test.mjs tests/standalone.test.mjs",
+    "test:integration": "node --test tests/integration.test.mjs",
+    "test:pack": "node scripts/pack-test.mjs",
+    "test:worktrees": "node tests/worktrees.mjs",
+    "demo": "npm run build && node dist/cli.js demo --browser",
+    "benchmark": "node scripts/benchmark.mjs",
+    "prepack": "npm run build",
+    "release:check": "npm run format:check && npm test && npm run test:worktrees && npm run test:pack && npm publish --dry-run"
+  },
+  "peerDependencies": {
+    "@playwright/test": ">=1.56.1 <2",
+    "vite": ">=7.0.0 <9"
+  },
+  "peerDependenciesMeta": {
+    "@playwright/test": {
+      "optional": true
+    },
+    "vite": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@types/node": "^22.0.0",
+    "prettier": "3.10.3",
+    "typescript": "6.0.3",
+    "vite": "8.4.6"
+  }
+}

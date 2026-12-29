@@ -1,0 +1,13 @@
+# Changelog
+
+## 0.1.0
+
+First public release.
+
+- Zero runtime dependencies. Standalone HTTP demo, static configuration review and preview verification require only Node.js.
+- Isolated Vite builds and loopback previews, with a separate reference manifest.
+- Static Playwright configuration review and runnable checkout demo.
+- HTTP preflight, Playwright response checks and per-test JSON attachments.
+- Strict and warning modes, existing CI artifacts and remote previews.
+- Typed APIs, automatic Playwright fixture, Vite plugin and portable checkout example.
+- Windows and Linux test workflows, including clean tarball installation.

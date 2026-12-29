@@ -1,0 +1,10 @@
+node_modules/
+dist/
+*.tgz
+.playwright-worktree/
+playwright-report/
+test-results/
+coverage/
+*.log
+.env*
+.DS_Store

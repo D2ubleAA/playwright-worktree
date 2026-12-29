@@ -1,0 +1,14 @@
+*
+!package.json
+!package-lock.json
+!scripts
+!tests
+!src
+!examples
+!docs
+!tsconfig.json
+!README.md
+!CHANGELOG.md
+!LICENSE
+!.prettierignore
+!.prettierrc.json

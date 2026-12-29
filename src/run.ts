@@ -1,0 +1,193 @@
+import { spawn, execFile } from 'node:child_process';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { buildWorktree, resolvePeer } from './build.js';
+import type { Runtime } from './config.js';
+import { readManifest, uuid } from './manifest.js';
+import { startPreview, type Preview } from './server.js';
+import { guidance, message, targetURL, verify, type Code, type Status } from './verify.js';
+import type { Summary } from './reporter.js';
+
+interface RunOptions {
+  dir?: string;
+  url?: string;
+  root?: string;
+  manifest?: string;
+  port?: number;
+  reportDir?: string;
+  mode: 'strict' | 'warn';
+  timeout: number;
+  viteConfig?: string;
+  args: string[];
+}
+
+function launch(session: Runtime, args: string[], signal: AbortSignal) {
+  signal.throwIfAborted();
+  const cli = resolvePeer('@playwright/test/cli');
+  const dir = session.reportDir;
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    PLAYWRIGHT_WORKTREE_SESSION: JSON.stringify(session),
+    PLAYWRIGHT_TEST_BASE_URL: session.url,
+    PLAYWRIGHT_HTML_OPEN: 'never',
+    PLAYWRIGHT_HTML_OUTPUT_DIR: join(dir, 'html'),
+    PLAYWRIGHT_BLOB_OUTPUT_DIR: join(dir, 'blob'),
+    PLAYWRIGHT_BLOB_OUTPUT_FILE: join(dir, 'blob', 'report.zip'),
+    PLAYWRIGHT_JSON_OUTPUT_FILE: join(dir, 'report.json'),
+    PLAYWRIGHT_JUNIT_OUTPUT_FILE: join(dir, 'junit.xml'),
+  };
+  if (env.NO_COLOR !== undefined) delete env.FORCE_COLOR;
+  return new Promise<number>((ok, fail) => {
+    const windows = process.platform === 'win32';
+    const child = spawn(process.execPath, [cli, 'test', ...args, '--output', join(dir, 'results')], {
+      env,
+      stdio: 'inherit',
+      windowsHide: true,
+      detached: !windows,
+    });
+    let timer: NodeJS.Timeout | undefined;
+    const stop = () => {
+      if (!child.pid || child.exitCode !== null || child.signalCode !== null) return;
+      if (windows) {
+        execFile(
+          'taskkill.exe',
+          ['/pid', String(child.pid), '/T', '/F'],
+          { windowsHide: true },
+          (err) => {
+            if (err) child.kill();
+          },
+        );
+      } else {
+        const send = (sig: NodeJS.Signals) => {
+          try {
+            if (child.pid) process.kill(-child.pid, sig);
+          } catch {
+            /* Already exited. */
+          }
+        };
+        send('SIGTERM');
+        timer = setTimeout(() => send('SIGKILL'), 5000);
+      }
+    };
+    signal.addEventListener('abort', stop, { once: true });
+    child.once('error', fail);
+    child.once('close', (code) => {
+      signal.removeEventListener('abort', stop);
+      clearTimeout(timer);
+      ok(code ?? 1);
+    });
+  });
+}
+
+export async function run(options: RunOptions) {
+  const { dir, url, root, manifest, port, mode, args, timeout, viteConfig } = options;
+  if (
+    (dir && url) ||
+    (url && port !== undefined) ||
+    Boolean(dir || url) !== Boolean(manifest) ||
+    ((dir || url) && (root || viteConfig))
+  )
+    throw new Error('Choose a fresh Vite build, --dir with --manifest, or --url with --manifest.');
+  if (
+    args.some((a) =>
+      /^--(?:output|reporter|list|ui|ui-host|ui-port|last-failed|only-changed|merge-reports)(?:=|$)/.test(
+        a,
+      ),
+    )
+  )
+    throw new Error(
+      'Run requires a complete reporter session. Set reporters in withWorktree and use --report-dir for output.',
+    );
+  const id = uuid();
+  const reportDir = resolve(options.reportDir ?? '.playwright-worktree', id);
+  await mkdir(reportDir, { recursive: true });
+  const save = (file: string, obj: unknown) =>
+    writeFile(join(reportDir, file), JSON.stringify(obj, null, 2) + '\n');
+  const temp = await mkdtemp(join(tmpdir(), 'playwright-worktree-'));
+  const manifestPath = join(temp, 'expected.json');
+  const output = dir ? resolve(dir) : join(temp, 'dist');
+  let preview: Preview | undefined;
+  let preflight: Status | undefined;
+  let browser: Summary | undefined;
+  let buildId: string | undefined;
+  let exit = 2;
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  process.on('SIGINT', cancel);
+  process.on('SIGTERM', cancel);
+  console.log('[playwright-worktree] Run ' + id);
+  try {
+    const expected = manifest
+      ? await readManifest(manifest)
+      : await buildWorktree({ root, viteConfig, outDir: output, manifestPath });
+    buildId = expected.id;
+    if (manifest) await writeFile(manifestPath, JSON.stringify(expected), { flag: 'wx' });
+    controller.signal.throwIfAborted();
+    if (!url) preview = await startPreview({ dir: output, manifest: expected, port });
+    const address = targetURL(url ?? preview!.url);
+    console.log(
+      '[playwright-worktree] Expected ' +
+        buildId +
+        (preview ? ' on port ' + address.port : ' on the supplied preview'),
+    );
+    const check = await verify({ url: address.href, manifest: expected, timeout });
+    preflight = check.status;
+    await save('preflight.json', check);
+    if (check.status !== 'verified') {
+      console.error('[playwright-worktree] Preflight ' + check.status + '\n' + message(check));
+      if (mode === 'strict') return exit;
+    }
+    const testExit = await launch(
+      { url: address.href, manifestPath, reportDir, buildId, mode },
+      args,
+      controller.signal,
+    );
+    try {
+      browser = JSON.parse(await readFile(join(reportDir, 'browser.json'), 'utf8')) as Summary;
+      if (browser.buildId !== buildId) throw new Error('Unexpected report.');
+    } catch {
+      throw new Error(
+        'Browser report missing. Wrap your final Playwright configuration in withWorktree() and keep its reporters.',
+      );
+    }
+    console.log(
+      '[playwright-worktree] Browser ' +
+        browser.status +
+        ' · ' +
+        browser.documents +
+        ' documents · ' +
+        browser.scripts +
+        ' scripts · ' +
+        browser.attempts +
+        ' attempts',
+    );
+    for (const code of Object.keys(browser.issues) as Code[])
+      console.error(code + ' — ' + guidance[code]);
+    exit = mode === 'strict' && browser.status !== 'verified' ? 2 : testExit;
+    return exit;
+  } finally {
+    try {
+      await preview?.close();
+      await rm(temp, { force: true, recursive: true, maxRetries: 3 });
+    } finally {
+      process.off('SIGINT', cancel);
+      process.off('SIGTERM', cancel);
+      await save('summary.json', {
+        schema: 1,
+        runId: id,
+        buildId,
+        mode,
+        preflight,
+        browser: browser?.status,
+        exit,
+      });
+      console.log(
+        '[playwright-worktree] Evidence ' +
+          (options.reportDir ? 'in the selected report directory/' : '.playwright-worktree/') +
+          id +
+          '/',
+      );
+    }
+  }
+}

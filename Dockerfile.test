@@ -1,0 +1,9 @@
+FROM node:24-bookworm-slim
+WORKDIR /work
+COPY package.json package-lock.json ./
+RUN npm ci --no-fund --no-audit && \
+    apt-get update && apt-get install -y --no-install-recommends git ca-certificates && \
+    npx playwright install --with-deps --only-shell chromium && \
+    rm -rf /var/lib/apt/lists/*
+COPY . .
+CMD ["npm", "run", "release:check"]
