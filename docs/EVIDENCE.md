@@ -2,6 +2,18 @@
 
 [Overview](../README.md) · [API](./API.md) · [Workflows](./WORKFLOWS.md)
 
+## Task evidence in 0.3.0
+
+Start with [the receipt](TASKS.md#what-a-receipt-proves). A request can pin selected inputs, a particular artifact or both. Unpinned input identity remains unknown. No delivery acknowledgement is inferred from a browser report.
+
+| Code                 | Next step                                                                                           |
+| -------------------- | --------------------------------------------------------------------------------------------------- |
+| `REFERENCE_MISMATCH` | Fetch the manifest and site from the build that the requester pinned.                               |
+| `INPUTS_MISMATCH`    | Compare generated files and the configuration revision with the original task.                      |
+| `INPUTS_UNKNOWN`     | Capture the same input selection on both sides. Check for an older manifest or missing revision.    |
+| `INPUTS_UNSTABLE`    | Complete code generation before building and keep the selected files stable.                        |
+| `WRONG_ATTEMPT`      | Check for duplicate, malformed or misplaced attachments. Upgrade the fixture and reporter together. |
+
 ## What is compared
 
 1. A Vite build stamps an opaque ID into the HTML. The manifest contains the ID, base path and a file list with SHA-256 checksums computed from the build output.
@@ -61,7 +73,7 @@ The standalone HTML reader targets the static output Vite produces. It handles q
 - The HTTP verifier checks declared entries. Browser observations add scripts requested during the test. It is possible for a script to execute before its bytes can be checked. There is no rollback of application side effects.
 - A separate Playwright context, browser or process requires a separate observer. Client-only HTML replacement, such as a test that uses only `page.setContent`, does not produce a document response.
 - Existing server settings are bypassed only in a managed configuration. Tests that require multiple services must provision dependencies separately. The preview serves manifest-listed files from loopback, with a fallback to `index.html` for HTML navigation. It is a test server.
-- Treat the manifest and its source build as trusted inputs. The mechanism detects accidental mismatches. It does not authenticate a publisher, sign a deployment, inspect the source tree or prove that a particular Git commit produced the build.
+- Treat the manifest and its source build as trusted inputs. The mechanism detects accidental mismatches. Only explicitly selected source files are inspected. The mechanism does not authenticate a publisher, sign a deployment or prove that a particular Git commit produced the build.
 - The guard does not send telemetry. Guard JSON excludes full URLs, response content, request headers and filesystem paths. The manifest contains relative asset names. Restrict access to Playwright reports, logs, traces and screenshots according to your application's needs. Run only trusted build scripts, test code and configuration.
 
 ## Cleanup

@@ -1,10 +1,12 @@
 import type { Plugin, ResolvedConfig } from 'vite';
+import { trackInputs, type InputOptions } from './inputs.js';
 import { resolve } from 'node:path';
 import { marker, createManifest, writeManifest, uuid, basePath, within } from './manifest.js';
 
 export interface WorktreePluginOptions {
   /** Relative to Vite's root. Keep this file with the CI build, outside dist. */
   manifestPath?: string;
+  inputs?: InputOptions;
 }
 const managedName = 'playwright-worktree:managed';
 
@@ -23,13 +25,14 @@ function stamp(current: () => string | undefined): NonNullable<Plugin['transform
 export function worktreePlugin(options: WorktreePluginOptions = {}): Plugin {
   let config: ResolvedConfig;
   let enabled = false;
+  let finish: Awaited<ReturnType<typeof trackInputs>> | undefined;
   let file: string;
   let id: string;
   return {
     name: 'playwright-worktree',
     apply: 'build',
     enforce: 'post',
-    configResolved(resolved) {
+    async configResolved(resolved) {
       config = resolved;
       enabled = !resolved.plugins.some((p) => p.name === managedName) && !resolved.build.ssr;
       if (!enabled) return;
@@ -38,6 +41,7 @@ export function worktreePlugin(options: WorktreePluginOptions = {}): Plugin {
       if (within(resolve(config.root, config.build.outDir), file))
         throw new Error('The manifest must be outside the output directory.');
       id = uuid();
+      finish = options.inputs && (await trackInputs(options.inputs, config.root));
     },
     transformIndexHtml: stamp(() => (enabled ? id : undefined)),
     writeBundle: {
@@ -46,6 +50,7 @@ export function worktreePlugin(options: WorktreePluginOptions = {}): Plugin {
         if (!enabled || !output.dir) return;
         const dir = resolve(config.root, output.dir);
         const manifest = await createManifest(dir, id, config.base);
+        if (finish) manifest.inputs = await finish();
         await writeManifest(manifest, file, dir);
       },
     },

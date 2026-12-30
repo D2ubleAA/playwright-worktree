@@ -1,4 +1,7 @@
 #!/usr/bin/env node
+import { readFile } from 'node:fs/promises';
+import { snapshot, writeExpectation, readExpectation } from './expect.js';
+import { verifyReceipt, validateReceipt } from './receipt.js';
 import { parseArgs } from 'node:util';
 import { buildWorktree } from './build.js';
 import { demo } from './demo.js';
@@ -11,11 +14,25 @@ const version = '__PWT_VERSION__';
 const usage = `playwright-worktree ${version}
 Verify the build your browser actually loaded.
 
-  playwright-worktree demo [--browser] [--json]
+  playwright-worktree snapshot --output FILE [--input PATH ...] [--manifest FILE] [--portable]
+  playwright-worktree receipt --file FILE [--expect FILE] [--digest HEX] [--json]
+  playwright-worktree demo [--inputs] [--browser] [--json]
   playwright-worktree doctor [--root DIR] [--config FILE] [--json] [--fail-on-risk]
   playwright-worktree build --out-dir DIR --manifest FILE [--root DIR] [--vite-config FILE]
   playwright-worktree verify --url URL --manifest FILE [--timeout MS] [--stylesheets] [--json]
   playwright-worktree run [options] [-- Playwright test arguments]
+
+Input options (snapshot, build, fresh run)
+  --input PATH         Repeat for each file relative to --root, after generation
+  --git                Include HEAD. Requires an input file and Git
+  --checkout           Include the local checkout location in the fingerprint
+  --revision ID        Opaque configuration revision. Never pass a secret
+  --portable           Omit relative file names from the snapshot (snapshot only)
+
+Verification options (verify, run, receipt)
+  --expect FILE        Use an independent snapshot from the requesting task
+  --require-inputs     Require a match, even in warn mode
+  --task-id UUID       Correlate a snapshot, run or receipt with a job (not verify)
 
 Run options
   --root DIR           Vite project root, defaults to the current directory
@@ -48,12 +65,19 @@ async function main(argv: string[]) {
     console.log(version);
     return 0;
   }
+  const source = ['input', 'git', 'checkout', 'revision'];
+  const check = ['expect', 'require-inputs'];
   const options: Record<string, string[]> = {
+    snapshot: ['root', 'output', 'manifest', 'portable', 'task-id', ...source],
+    receipt: ['file', 'task-id', 'digest', 'json', ...check],
     doctor: ['root', 'config', 'json', 'fail-on-risk'],
-    demo: ['browser', 'json'],
-    build: ['root', 'out-dir', 'manifest', 'vite-config'],
-    verify: ['stylesheets', 'url', 'manifest', 'timeout', 'json'],
+    demo: ['browser', 'json', 'inputs'],
+    build: [...source, 'root', 'out-dir', 'manifest', 'vite-config'],
+    verify: [...check, 'stylesheets', 'url', 'manifest', 'timeout', 'json'],
     run: [
+      ...source,
+      ...check,
+      'task-id',
       'stylesheets',
       'root',
       'dir',
@@ -79,7 +103,20 @@ async function main(argv: string[]) {
         options[command]!.map((k) => [
           k,
           {
-            type: ['stylesheets', 'browser', 'json', 'fail-on-risk'].includes(k) ? 'boolean' : 'string',
+            multiple: k === 'input',
+            type: [
+              'inputs',
+              'git',
+              'checkout',
+              'portable',
+              'require-inputs',
+              'stylesheets',
+              'browser',
+              'json',
+              'fail-on-risk',
+            ].includes(k)
+              ? 'boolean'
+              : 'string',
           },
         ]),
       ),
@@ -106,10 +143,61 @@ async function main(argv: string[]) {
   }
   const json = (data: unknown) => console.log(JSON.stringify(data, null, 2));
   const root = string('root');
+  const pinFile = string('expect');
+  const expect = pinFile ? await readExpectation(pinFile) : undefined;
+  const requireInputs = values['require-inputs'] === true;
+  const taskId = string('task-id');
+  if (command === 'receipt') {
+    const file = requireOption('file');
+    let record;
+    try {
+      record = validateReceipt(JSON.parse(await readFile(file, 'utf8')));
+    } catch {
+      throw new Error('Cannot read a valid worktree receipt.');
+    }
+    const ok = verifyReceipt(record, { expect, requireInputs, taskId, receiptDigest: string('digest') });
+    if (values.json) json({ ok, receipt: record });
+    else
+      console.log(
+        'Receipt ' +
+          (ok ? 'passed' : 'rejected') +
+          ' · tests ' +
+          record.tests +
+          ' · build ' +
+          record.build +
+          ' · inputs ' +
+          record.inputs,
+      );
+    return ok ? 0 : 2;
+  }
+  const fresh = command === 'run' && !values.manifest && !values.url && !values.dir;
+  const recipe = fresh ? expect?.selection : undefined;
+  const files = (values.input as string[] | undefined) ?? recipe?.files;
+  const revision = string('revision');
+  if (!files && (revision !== undefined || values.git || values.checkout))
+    throw new Error('Provide --input to select files.');
+  if (fresh && expect?.inputs && !files) throw new Error('Repeat --input for a portable snapshot.');
+  const inputs = files
+    ? {
+        files,
+        git: !!(values.git || recipe?.git),
+        checkout: !!(values.checkout || recipe?.checkout),
+        revision,
+      }
+    : undefined;
+  if (command === 'snapshot') {
+    if (!inputs && !values.manifest) throw new Error('Supply --input or --manifest to pin the task.');
+    const output = requireOption('output');
+    const manifest = values.manifest ? await readManifest(requireOption('manifest')) : undefined;
+    const pin = await snapshot({ root, inputs, manifest, taskId, portable: values.portable === true });
+    await writeExpectation(output, pin);
+    console.log('Snapshot created for task ' + pin.taskId + '. Keep it separate from the build.');
+    return 0;
+  }
   const viteConfig = string('vite-config');
   const timeout = number('timeout', 2147483647, 1) ?? 15000;
   if (command === 'demo') {
-    const result = await demo(!!values.browser);
+    const result = await demo(!!values.browser, !!values.inputs);
     if (values.json) json(result);
     else
       console.log(
@@ -117,7 +205,9 @@ async function main(argv: string[]) {
           result.engine +
           ')\n\n' +
           result.steps.join('\n') +
-          '\n\nAll five controls behaved as expected.',
+          '\n\nAll ' +
+          result.steps.length +
+          ' controls behaved as expected.',
       );
     return 0;
   }
@@ -146,11 +236,14 @@ async function main(argv: string[]) {
   }
   if (command === 'build') {
     const m = await buildWorktree({
+      inputs,
       root,
       viteConfig,
       outDir: requireOption('out-dir'),
       manifestPath: requireOption('manifest'),
     });
+    if (m.inputs && 'unstable' in m.inputs)
+      console.warn('[playwright-worktree] INPUTS_UNSTABLE. Regenerate the build with stable inputs.');
     console.log(
       'Built ' + m.id + ' · ' + m.files.length + ' files. Keep the manifest separate from the preview.',
     );
@@ -158,18 +251,33 @@ async function main(argv: string[]) {
   }
   if (command === 'verify') {
     const report = await verify({
+      expect,
+      requireInputs,
       stylesheets: values.stylesheets === true,
       url: requireOption('url'),
       manifest: await readManifest(requireOption('manifest')),
       timeout,
     });
     if (values.json) json(report);
-    else console.log('Preflight ' + report.status + ' · ' + report.buildId + '\n' + message(report));
+    else
+      console.log(
+        'Preflight ' +
+          report.status +
+          ' · ' +
+          report.buildId +
+          (report.reference ? ' · reference ' + report.reference + ' · inputs ' + report.inputs : '') +
+          '\n' +
+          message(report),
+      );
     return report.status === 'verified' ? 0 : 2;
   }
   const mode = string('mode') ?? 'strict';
   if (mode !== 'strict' && mode !== 'warn') throw new Error('Choose --mode strict or --mode warn.');
   return run({
+    inputs,
+    expect,
+    requireInputs,
+    taskId,
     stylesheets: values.stylesheets === true,
     root,
     viteConfig,

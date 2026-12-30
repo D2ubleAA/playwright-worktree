@@ -1,6 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { createReadStream } from 'node:fs';
 import { readFile, readdir, realpath, mkdir, writeFile, lstat, rename, unlink } from 'node:fs/promises';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
+import { isDigest, isFingerprint, type CapturedInputs } from './inputs.js';
 import { inspectDocument } from './html.js';
 export { inspectDocument, marker } from './html.js';
 
@@ -15,6 +17,7 @@ export interface Manifest {
   id: string;
   base: string;
   files: BuildFile[];
+  inputs?: CapturedInputs;
 }
 
 export const uuid = () => randomUUID();
@@ -60,20 +63,41 @@ export function validateManifest(input: unknown): Manifest {
     !Array.isArray(m.files)
   )
     throw new Error('Invalid worktree manifest. Rebuild the expected artifact.');
+  if (m.inputs !== undefined) {
+    const v = m.inputs;
+    if (
+      !v ||
+      typeof v !== 'object' ||
+      ('unstable' in v
+        ? v.unstable !== true || Object.keys(v).length !== 1
+        : !isFingerprint(v) || Object.keys(v).length !== 2)
+    )
+      throw new Error('Invalid build input evidence.');
+  }
   const seen = new Set<string>();
   for (const file of m.files) {
-    if (
-      !file ||
-      !validPath(file.path) ||
-      seen.has(file.path) ||
-      typeof file.sha256 !== 'string' ||
-      !/^[0-9a-f]{64}$/.test(file.sha256)
-    )
+    if (!file || !validPath(file.path) || seen.has(file.path) || !isDigest(file.sha256))
       throw new Error('Invalid or duplicate manifest entry.');
     seen.add(file.path);
   }
   if (!seen.has('index.html')) throw new Error('A static Vite build with index.html is required.');
   return m;
+}
+
+/** Hash known fields only. File order matters because issues refer to indexes. */
+export function manifestDigest(manifest: Manifest) {
+  const { schema, id, base, files, inputs } = validateManifest(manifest);
+  const h = createHash('sha256').update(
+    JSON.stringify([
+      'worktree',
+      schema,
+      id,
+      base,
+      inputs && ('unstable' in inputs ? 'unstable' : [inputs.scope, inputs.digest]),
+    ]),
+  );
+  for (const f of files) h.update(JSON.stringify([f.path, f.sha256]));
+  return h.digest('hex');
 }
 
 export async function readManifest(file: string) {
@@ -95,15 +119,20 @@ export async function createManifest(dir: string, id: string, base: string): Pro
         throw new Error('The build contains an unsupported file path or symbolic link.');
       if (entry.isDirectory()) await visit(path);
       else if (entry.isFile()) {
-        const bytes = await readFile(resolve(dir, path));
+        const file = resolve(dir, path);
         if (path === 'index.html') {
+          const bytes = await readFile(file);
           const { ids } = inspectDocument(bytes);
           if (ids.length !== 1 || ids[0] !== id)
             throw new Error(
               'The generated index must contain exactly one worktree marker. Check your HTML plugins.',
             );
+          files.push({ path, sha256: digest(bytes) });
+        } else {
+          const h = createHash('sha256');
+          for await (const chunk of createReadStream(file)) h.update(chunk);
+          files.push({ path, sha256: h.digest('hex') });
         }
-        files.push({ path, sha256: digest(bytes) });
       }
     }
   }

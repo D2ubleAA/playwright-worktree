@@ -8,15 +8,15 @@ The package has zero runtime dependencies. Installing the tarball by itself adds
 
 Use Node.js 22.12 or later. The package ships ESM JavaScript with TypeScript declarations. Modern Node can also load the synchronous exports with `require()`. The CLI uses your local tools. Vite and Playwright Test are optional peers. Install compatible versions where you execute the relevant commands.
 
-| Operation                                  | Local requirements                 |
-| ------------------------------------------ | ---------------------------------- |
-| `doctor`, `demo`, `verify`, `startPreview` | Node.js                            |
-| `demo --browser`                           | Playwright Test and Chromium       |
-| `build`, `worktreePlugin`                  | Vite 7 or 8                        |
-| Fresh `run`                                | Vite, Playwright Test and Chromium |
-| `run --dir` or `run --url`                 | Playwright Test and Chromium       |
+| Operation                                                         | Local requirements                 |
+| ----------------------------------------------------------------- | ---------------------------------- |
+| `doctor`, `demo`, `verify`, `snapshot`, `receipt`, `startPreview` | Node.js                            |
+| `demo --browser`                                                  | Playwright Test and Chromium       |
+| `build`, `worktreePlugin`                                         | Vite 7 or 8                        |
+| Fresh `run`                                                       | Vite, Playwright Test and Chromium |
+| `run --dir` or `run --url`                                        | Playwright Test and Chromium       |
 
-The primary test matrix uses Node 24, Vite 8 and Playwright Test 1.66. The declared Playwright peer range starts at 1.56.1. Install the matching browser after changing Playwright versions.
+The CI matrix covers Node 22, 24 and 26 with Vite 8 and Playwright Test 1.66. The declared Playwright peer range starts at 1.56.1. Install the matching browser after changing Playwright versions.
 
 ## CLI
 
@@ -30,6 +30,36 @@ npx playwright-worktree demo --browser --json
 ```
 
 Starts three disposable loopback servers. The default control reads the example button state from static HTML. The browser option uses Chromium for the button assertions. Both run the real HTTP verifier, including a deliberate script replacement. The command succeeds when the expected good and bad cases all occur.
+
+Add `--inputs` to demonstrate a complete build and manifest swap. The task compares a separately captured generated input with the delivered build.
+
+### snapshot
+
+```sh
+npx playwright-worktree snapshot --input src/main.ts --input src/generated.ts --output task.json
+npx playwright-worktree snapshot --manifest build.json --output artifact-pin.json
+```
+
+Select at least one file or pin a trusted manifest. These choices can be combined. `--output` must be a new file. Use `--task-id UUID` for a caller-assigned job or accept the generated UUID. The default private recipe retains relative input names. `--portable` removes the recipe.
+
+`snapshot`, `build` and a fresh `run` accept these input options.
+
+| Option          | Meaning                                                                                 |
+| --------------- | --------------------------------------------------------------------------------------- |
+| `--input PATH`  | Repeat for every regular file relative to `--root`. The CLI never expands a glob.       |
+| `--git`         | Include HEAD. Requires an input file and Git.                                           |
+| `--checkout`    | Bind the input selection to the local real root directory.                              |
+| `--revision ID` | Include a caller-assigned, non-secret config revision. Repeat this value at build time. |
+
+### Task verification and receipts
+
+`run`, `verify` and `receipt` accept `--expect FILE` and `--require-inputs`. A fresh `run` reuses a local snapshot's recipe. Repeat input options explicitly for a portable snapshot. `--dir` and `--url` compare the evidence captured when building. They never substitute source files from the runner. `run` and `receipt` also accept `--task-id UUID`.
+
+```sh
+npx playwright-worktree receipt --file receipt.json --expect task.json --require-inputs --json
+```
+
+Pass `--digest HEX` to check an independently retained receipt digest. The command exits 0 for an accepted run and 2 for a rejection or invalid file. For a well-formed record, `--json` prints `{ ok, receipt }`. See the [complete receipt contract](TASKS.md#what-a-receipt-proves).
 
 ### doctor
 
@@ -110,21 +140,39 @@ try {
 }
 ```
 
-| Export from `playwright-worktree`                             | Contract                                                                         |
-| ------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| `doctor({ root?, config? }?)`                                 | Resolves a structured diagnosis.                                                 |
-| `buildWorktree({ root?, outDir, manifestPath, viteConfig? })` | Writes the reference file and resolves its parsed manifest.                      |
-| `readManifest(file)`                                          | Reads and validates a reference JSON file.                                       |
-| `validateManifest(value)`                                     | Returns a typed manifest or throws for invalid schema, file paths or duplicates. |
-| `startPreview({ dir, manifest, port? })`                      | Resolves an object with `url` and asynchronous `close()`. Binds to 127.0.0.1.    |
-| `verify({ manifest, url, timeout?, stylesheets? })`           | Returns HTTP evidence. Inspect `status` explicitly. Invalid inputs can throw.    |
-| `message(evidence)`, `guidance`                               | Human-readable diagnostics and the error-code dictionary.                        |
-| `withWorktree(config)`                                        | Applies managed settings to the final Playwright configuration.                  |
+| Export from `playwright-worktree`                                            | Contract                                                                         |
+| ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `doctor({ root?, config? }?)`                                                | Resolves a structured diagnosis.                                                 |
+| `buildWorktree({ root?, outDir, manifestPath, viteConfig?, inputs? })`       | Writes the reference file and resolves its parsed manifest.                      |
+| `readManifest(file)`                                                         | Reads and validates a reference JSON file.                                       |
+| `validateManifest(value)`                                                    | Returns a typed manifest or throws for invalid schema, file paths or duplicates. |
+| `startPreview({ dir, manifest, port? })`                                     | Resolves an object with `url` and asynchronous `close()`. Binds to 127.0.0.1.    |
+| `verify({ manifest, url, timeout?, stylesheets?, expect?, requireInputs? })` | Returns HTTP evidence. Inspect `status` explicitly. Invalid inputs can throw.    |
+| `message(evidence)`, `guidance`                                              | Human-readable diagnostics and the error-code dictionary.                        |
+| `withWorktree(config)`                                                       | Applies managed settings to the final Playwright configuration.                  |
+
+### Snapshot and receipt API
+
+The root module also exports `InputOptions`, `Fingerprint`, `CapturedInputs`, `InputStatus`, `SnapshotOptions`, `Expectation`, `Comparison`, `Receipt` and `ReceiptChecks`. Set `inputs` to `{ files: ['src/main.ts'], git: true }` on `buildWorktree` or the Vite plugin. `checkout` and `revision` are optional.
+
+| Function                                                    | Contract                                                                                                                                     |
+| ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `fingerprintInputs(options, root?)`                         | Resolves a fingerprint of declared files. Defaults to the current directory.                                                                 |
+| `compareInputs(expected?, actual?)`                         | Returns `match`, `mismatch`, `unknown` or `unstable`.                                                                                        |
+| `snapshot({root?, inputs?, manifest?, taskId?, portable?})` | Resolves a task expectation from inputs, a trusted manifest or both.                                                                         |
+| `writeExpectation(file, pin)`, `readExpectation(file)`      | Create a new private file or load a validated expectation asynchronously.                                                                    |
+| `validateExpectation(value)`                                | Returns a checked expectation or throws.                                                                                                     |
+| `manifestDigest(manifest)`, `expectationDigest(pin)`        | Compute portable digests of the relevant fields. The optional recipe is excluded from the task digest.                                       |
+| `compareExpectation(manifest, pin?)`                        | Returns `{ manifestDigest, reference, inputs }`. No HTTP request.                                                                            |
+| `validateReceipt(value)`                                    | Returns a structurally valid, internally consistent receipt or throws.                                                                       |
+| `verifyReceipt(value, checks?)`                             | Boolean verdict. Optional checks include `expect`, `requireInputs`, `runId`, `taskId`, `receiptDigest`, `reportDigest` and `manifestDigest`. |
+
+When `verify` receives `expect` or `requireInputs`, it checks that policy before sending HTTP requests. A mismatch or missing required evidence returns a non-verified result with zero documents. See [task examples and compatibility](TASKS.md).
 
 ### Optional imports
 
 - `playwright-worktree/test` exports `test`, `expect`, `mergeTests`, `mergeExpects` and `observeContext`.
-- `playwright-worktree/vite` exports `worktreePlugin({ manifestPath? }?)`.
+- `playwright-worktree/vite` exports `worktreePlugin({ manifestPath?, inputs? }?)`.
 - `playwright-worktree/reporter` is installed automatically by `withWorktree` during managed runs. Its default export is reserved for that integration.
 
 Use `observeContext` for existing browser harnesses. Install it before navigating, stop after the last relevant request, and keep the context open until it resolves. The function returns evidence. Your own code is responsible for failing the test and preserving the result.
@@ -139,7 +187,7 @@ const url = 'https://preview.example.com/';
 const browser = await chromium.launch();
 try {
   const context = await browser.newContext({ serviceWorkers: 'block' });
-  const stop = observeContext(context, { manifest, url, stylesheets? });
+  const stop = observeContext(context, { manifest, url, stylesheets: true });
   const page = await context.newPage();
   await page.goto(url);
   const evidence = await stop();

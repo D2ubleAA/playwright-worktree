@@ -79,6 +79,15 @@ try {
   const run = (...args) => npm(['run', '--silent', 'pwt', '--', ...args]);
   assert.equal(run('--version').trim(), pkg.version);
   assert.equal(JSON.parse(run('demo', '--json')).steps.length, 5);
+  assert.equal(JSON.parse(run('demo', '--inputs', '--json')).steps.length, 7);
+  write('generated.js', 'export default 42');
+  run('snapshot', '--output', 'private.json', '--input', 'generated.js', '--portable');
+  assert.ok(!readFileSync(join(temp, 'private.json'), 'utf8').includes('generated.js'));
+  node([
+    '--input-type=module',
+    '-e',
+    "import {verifyReceipt,readExpectation} from 'playwright-worktree';if(verifyReceipt({}) || !(await readExpectation('private.json')).inputs)process.exit(1)",
+  ]);
   assert.equal(JSON.parse(run('doctor', '--json')).findings[0].code, 'NO_CONFIG');
   node([
     '--input-type=module',
@@ -116,6 +125,14 @@ try {
       include: ['*.ts', '*.mts'],
     }),
   );
+  write(
+    'agent.ts',
+    `import {snapshot,verifyReceipt,type Receipt, type Expectation} from 'playwright-worktree';
+  export async function accept(value:Receipt) {
+   const expect:Expectation=await snapshot({inputs:{files:['main.js']},portable:true});
+   return verifyReceipt(value,{expect,requireInputs:true});
+  }`,
+  );
   node(['node_modules/typescript/bin/tsc', '-p', 'tsconfig.json']);
   assert.match(run('run', '--', '--project=chromium'), /Browser verified/);
   write(
@@ -123,7 +140,14 @@ try {
     JSON.stringify({ ...JSON.parse(readFileSync(join(temp, 'package.json'), 'utf8')), type: 'module' }),
   );
   node(['node_modules/typescript/bin/tsc', '-p', 'tsconfig.json']);
-  assert.match(run('run', '--', '--project=chromium'), /Browser verified/);
+  run('snapshot', '--input', 'main.js', '--input', 'receipt.js', '--output', 'pin.json');
+  const output = run('run', '--expect', 'pin.json', '--require-inputs', '--', '--project=chromium');
+  assert.match(output, /Browser verified/);
+  const rec = join('.playwright-worktree', output.match(/Run ([a-f0-9-]{36})/)[1], 'receipt.json');
+  assert.equal(
+    JSON.parse(run('receipt', '--file', rec, '--expect', 'pin.json', '--require-inputs', '--json')).ok,
+    true,
+  );
   console.log(
     'Clean install passed in CommonJS and ESM projects, including types, Vite, Playwright and Chromium.',
   );

@@ -1,13 +1,15 @@
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { resolvePeer } from './build.js';
 import { createManifest, marker, uuid } from './manifest.js';
 import { startPreview, type Preview } from './server.js';
+import { fingerprintInputs } from './inputs.js';
+import { snapshot } from './expect.js';
 import { verify } from './verify.js';
 
-export async function demo(useBrowser: boolean) {
+export async function demo(useBrowser: boolean, inputs = false) {
   const temp = await mkdtemp(join(tmpdir(), 'playwright-worktree-demo-'));
   const servers: Preview[] = [];
   let browser: import('@playwright/test').Browser | undefined;
@@ -34,8 +36,12 @@ export async function demo(useBrowser: boolean) {
           (enabled ? '' : ' disabled') +
           '>Buy</button><script src="/app.js"></script>',
       );
-      await writeFile(join(dir, 'app.js'), 'document.body.dataset.build = "' + name + '";');
+      const generated = join(temp, 'generated.js');
+      await writeFile(generated, 'document.body.dataset.build = "' + name + '";');
+      const captured = inputs ? await fingerprintInputs({ files: ['generated.js'] }, temp) : undefined;
+      await writeFile(join(dir, 'app.js'), await readFile(generated));
       const manifest = await createManifest(dir, id, '/');
+      if (captured) manifest.inputs = captured;
       const preview = await startPreview({ dir, manifest });
       servers.push(preview);
       return { manifest, url: preview.url, dir };
@@ -51,8 +57,23 @@ export async function demo(useBrowser: boolean) {
       }
     };
     const a = await make('A', true);
+    const expect = inputs
+      ? await snapshot({ root: temp, inputs: { files: ['generated.js'] }, portable: true })
+      : undefined;
     const b = await make('B', false);
     const c = await make('C', true);
+    const extra: string[] = [];
+    if (expect) {
+      const { manifest } = b;
+      const baseline = await verify({ url: b.url, manifest });
+      const pinned = await verify({ url: b.url, manifest, expect, requireInputs: true });
+      if (baseline.status !== 'verified' || pinned.inputs !== 'mismatch')
+        throw new Error('The task input demo did not produce the expected results.');
+      extra.push(
+        'FALSE PASS  Task A received B and its matching manifest. The bytes check out.',
+        'BLOCKED     INPUTS_MISMATCH. Task A pinned generated.js before the swap.',
+      );
+    }
     const before = await buy(a.url);
     const wrong = await verify({ url: a.url, manifest: b.manifest });
     const broken = await verify(b);
@@ -80,6 +101,7 @@ export async function demo(useBrowser: boolean) {
         'REAL FAIL   B is isolated and verified. Its Buy button is disabled.',
         'PASS        C is verified. The corrected Buy button is enabled.',
         'BLOCKED     C still has the right HTML, but its JavaScript now comes from A.',
+        ...extra,
       ],
     };
   } finally {

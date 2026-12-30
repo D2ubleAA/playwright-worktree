@@ -3,7 +3,16 @@ import assert from 'node:assert/strict';
 import { mkdir, writeFile, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chromium } from '@playwright/test';
-import { buildWorktree, startPreview, verify } from 'playwright-worktree';
+import {
+  snapshot,
+  writeExpectation,
+  fingerprintInputs,
+  compareExpectation,
+  verifyReceipt,
+  buildWorktree,
+  startPreview,
+  verify,
+} from 'playwright-worktree';
 import { observeContext } from 'playwright-worktree/test';
 import { temporary, cli, setupApp, exec, json, runFolder } from './helpers.mjs';
 
@@ -106,4 +115,94 @@ test('twenty parallel browser contexts with isolated previews and deliberately c
   } finally {
     await browser.close();
   }
+});
+
+test('a task rejects both swapped build and manifest on clean HEAD twins with ignored generated modules', async (t) => {
+  const base = await temporary(t);
+  const a = join(base, 'A space'),
+    b = join(base, 'B space');
+  await mkdir(a);
+  await setupApp(a);
+  const git = async (cwd, ...args) =>
+    (
+      await exec(
+        'git',
+        [
+          '-c',
+          'user.name=Test',
+          '-c',
+          'user.email=test@example.invalid',
+          '-c',
+          'commit.gpgSign=false',
+          '-c',
+          'core.hooksPath=' + join(base, 'empty hooks'),
+          '-c',
+          'core.autocrlf=false',
+          ...args,
+        ],
+        { cwd, windowsHide: true },
+      )
+    ).stdout.trim();
+  await writeFile(join(a, '.gitignore'), 'generated.js\n.playwright-worktree/\nnode_modules/\n');
+  await writeFile(
+    join(a, 'main.js'),
+    `import label from './generated.js'; document.querySelector('#result').textContent='Ready'; document.title=label;`,
+  );
+  await git(a, 'init', '--quiet', '-b', 'main');
+  await git(a, 'add', '.');
+  await git(a, 'commit', '-qm', 'same tree');
+  await git(a, 'worktree', 'add', '-q', '--detach', b, 'HEAD');
+  const file = 'generated.js';
+  for (const [cwd, value] of [
+    [a, 'A'],
+    [b, 'B'],
+  ]) {
+    await writeFile(join(cwd, file), 'export default ' + JSON.stringify(value));
+    assert.equal(await git(cwd, 'status', '--porcelain'), '');
+  }
+  const head = await git(a, 'rev-parse', 'HEAD');
+  assert.equal(await git(b, 'rev-parse', 'HEAD'), head);
+  const inputs = { files: ['main.js', file], git: true };
+  const pin = await snapshot({ root: a, inputs, portable: true });
+  const path = join(base, 'pin.json');
+  await writeExpectation(path, pin);
+  assert.doesNotMatch(JSON.stringify(pin), new RegExp(head + '|generated.js|main.js'));
+  const outDir = join(base, 'dist'),
+    manifestPath = join(base, 'manifest.json');
+  const B = await buildWorktree({ root: b, outDir, manifestPath, inputs });
+  assert.equal(compareExpectation(B, pin).inputs, 'mismatch');
+  const args = ['run', '--dir', outDir, '--manifest', manifestPath];
+  const unpinned = await cli(a, args);
+  assert.equal(unpinned.code, 0, unpinned.stdout + unpinned.stderr);
+  assert.equal((await json(join(runFolder(a, unpinned), 'receipt.json'))).inputs, 'unknown');
+  const pinned = await cli(a, [...args, '--expect', path, '--require-inputs']);
+  assert.equal(pinned.code, 2, pinned.stdout + pinned.stderr);
+  const receipt = await json(join(runFolder(a, pinned), 'receipt.json'));
+  assert.equal(receipt.inputs, 'mismatch');
+  assert.equal(receipt.attempts, 0);
+  assert.equal(receipt.preflight, 'not-run');
+  assert.equal(receipt.tests, 'not-run');
+  const next = await cli(a, [
+    'run',
+    '--expect',
+    path,
+    '--input',
+    file,
+    '--input',
+    'main.js',
+    '--git',
+    '--require-inputs',
+  ]);
+  assert.equal(next.code, 0, next.stdout + next.stderr);
+  assert.ok(verifyReceipt(await json(join(runFolder(a, next), 'receipt.json')), { expect: pin }));
+  const added = { files: ['main.js', 'new module.ts'], git: true };
+  await writeFile(join(a, 'new module.ts'), 'one');
+  const unstaged = await fingerprintInputs(added, a);
+  await git(a, 'add', 'new module.ts');
+  assert.deepEqual(await fingerprintInputs(added, a), unstaged);
+  await writeFile(join(a, 'new module.ts'), 'two');
+  assert.notDeepEqual(await fingerprintInputs(added, a), unstaged);
+  await writeFile(join(a, 'new module.ts'), 'one');
+  await git(a, 'commit', '-qm', 'new head');
+  assert.notDeepEqual(await fingerprintInputs(added, a), unstaged);
 });

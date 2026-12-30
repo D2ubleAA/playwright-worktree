@@ -1,6 +1,6 @@
 import { test as base, type BrowserContext, type Response } from '@playwright/test';
-import { runtime } from './config.js';
-import { readManifest } from './manifest.js';
+import { runtime, attemptId } from './config.js';
+import { readManifest, manifestDigest } from './manifest.js';
 import { message, Monitor, type Evidence, type Target } from './verify.js';
 
 export { expect, mergeTests, mergeExpects } from '@playwright/test';
@@ -50,7 +50,7 @@ export const test = base.extend<{ worktreeGuard: void }>({
         return;
       }
       const manifest = await readManifest(session.manifestPath);
-      if (manifest.id !== session.buildId)
+      if (manifest.id !== session.buildId || manifestDigest(manifest) !== session.manifestDigest)
         throw new Error('The build reference changed during this run.');
       const stop = observeContext(context, {
         manifest,
@@ -61,6 +61,23 @@ export const test = base.extend<{ worktreeGuard: void }>({
         await use();
       } finally {
         const evidence = await stop();
+        const { runId, taskId, manifestDigest: pin, inputs, reference } = session;
+        Object.assign(evidence, {
+          runId,
+          taskId,
+          manifestDigest: pin,
+          inputs,
+          reference,
+          retry: testInfo.retry,
+          attemptId: attemptId(
+            session,
+            testInfo.testId,
+            testInfo.project.name,
+            testInfo.repeatEachIndex,
+            testInfo.retry,
+            testInfo.config.shard,
+          ),
+        });
         await testInfo.attach('playwright-worktree.json', {
           body: Buffer.from(JSON.stringify(evidence, null, 2)),
           contentType: 'application/json',

@@ -1,7 +1,7 @@
 {
   "name": "playwright-worktree",
-  "version": "0.2.0",
-  "description": "Run Playwright tests in parallel Git worktrees. Isolate ports and catch stale Vite builds, wrong servers and mixed JavaScript in CI. Zero runtime dependencies.",
+  "version": "0.3.0",
+  "description": "Run Playwright in parallel Git worktrees. Pin Vite builds and generated inputs, detect stale previews and verify every retry. Zero runtime dependencies.",
   "keywords": [
     "playwright",
     "playwright-test",
@@ -24,7 +24,12 @@
     "ai-agents",
     "typescript",
     "cli",
-    "zero-dependencies"
+    "zero-dependencies",
+    "build-verification",
+    "test-retries",
+    "codex",
+    "claude-code",
+    "build-manifest"
   ],
   "license": "ISC",
   "author": "AlexGF (https://github.com/D2ubleAA)",
@@ -79,14 +84,15 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "npm run build && npm run test:unit && npm run test:integration",
-    "test:unit": "node --test tests/unit.test.mjs tests/standalone.test.mjs",
-    "test:integration": "node --test tests/integration.test.mjs",
+    "test:unit": "node --test tests/unit.test.mjs tests/standalone.test.mjs tests/pins.test.mjs",
+    "test:integration": "node --test tests/integration.test.mjs tests/receipts.test.mjs",
     "test:pack": "node scripts/pack-test.mjs",
     "test:worktrees": "node tests/worktrees.mjs",
     "demo": "npm run build && node dist/cli.js demo --browser",
     "benchmark": "node scripts/benchmark.mjs",
     "prepack": "npm run build",
-    "release:check": "npm run format:check && npm test && npm run test:worktrees && npm run test:pack && npm publish --dry-run"
+    "release:check": "npm run format:check && npm test && npm run test:worktrees && npm run test:pack && npm publish --dry-run",
+    "benchmark:inputs": "node scripts/inputs-benchmark.mjs"
   },
   "peerDependencies": {
     "@playwright/test": ">=1.56.1 <2",

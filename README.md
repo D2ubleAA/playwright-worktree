@@ -1,16 +1,16 @@
 # playwright-worktree
 
-[![Version](https://img.shields.io/npm/v/playwright-worktree.svg?label=version&color=2563eb)](https://www.npmjs.com/package/playwright-worktree)
-[![Monthly npm downloads](https://img.shields.io/npm/dm/playwright-worktree.svg?label=downloads&color=0f766e)](https://www.npmjs.com/package/playwright-worktree)
-[![Tests](https://img.shields.io/github/actions/workflow/status/D2ubleAA/playwright-worktree/ci.yml?branch=main&label=tests)](https://github.com/D2ubleAA/playwright-worktree/actions/workflows/ci.yml)
-[![ISC license](https://img.shields.io/npm/l/playwright-worktree.svg?label=license&color=6554c0&style=flat)](https://github.com/D2ubleAA/playwright-worktree/blob/main/LICENSE)
+[![version](https://img.shields.io/npm/v/playwright-worktree.svg?style=flat&label=version&color=2563eb)](https://www.npmjs.com/package/playwright-worktree)
+[![downloads](https://img.shields.io/npm/dm/playwright-worktree.svg?style=flat&label=downloads&color=0f766e)](https://www.npmjs.com/package/playwright-worktree)
+[![tests](https://img.shields.io/github/actions/workflow/status/D2ubleAA/playwright-worktree/ci.yml?branch=main&style=flat&label=tests)](https://github.com/D2ubleAA/playwright-worktree/actions/workflows/ci.yml)
+[![license](https://img.shields.io/badge/license-ISC-6554c0.svg?style=flat)](https://github.com/D2ubleAA/playwright-worktree/blob/main/LICENSE)
 
 **Stop Playwright tests from passing against the wrong build.**
 
 Zero runtime dependencies. Run end-to-end tests in **parallel Git worktrees** without sharing a port or a report directory. Verify the HTML and JavaScript Chromium actually receives against your **Vite build**, locally or on a **CI preview deployment**.
 
 ```sh
-npx playwright-worktree demo
+npx playwright-worktree demo --inputs
 ```
 
 ```text
@@ -19,11 +19,28 @@ BLOCKED     The build marker belongs to A. B was never tested.
 REAL FAIL   B is isolated and verified. Its Buy button is disabled.
 PASS        C is verified. The corrected Buy button is enabled.
 BLOCKED     C still has the right HTML, but its JavaScript now comes from A.
+FALSE PASS  Task A received B and its matching manifest. The bytes check out.
+BLOCKED     INPUTS_MISMATCH. Task A pinned generated.js before the swap.
 ```
 
 The demo runs a disposable checkout on loopback. **Node.js 22.12+ is the only requirement.** No project setup, browser download, account or telemetry. Add `--browser` to try the same checkout in Chromium with Playwright installed.
 
-[Quick start](#quick-start) · [CI previews](#build-once-test-the-same-artifact-in-ci) · [Runnable example](https://github.com/D2ubleAA/playwright-worktree/tree/main/examples/checkout) · [CLI and API](https://github.com/D2ubleAA/playwright-worktree/blob/main/docs/API.md) · [Troubleshooting](https://github.com/D2ubleAA/playwright-worktree/blob/main/docs/EVIDENCE.md)
+[Quick start](#quick-start) · [Task snapshots and receipts](https://github.com/D2ubleAA/playwright-worktree/blob/main/docs/TASKS.md) · [CI previews](#build-once-test-the-same-artifact-in-ci) · [Runnable example](https://github.com/D2ubleAA/playwright-worktree/tree/main/examples/checkout) · [CLI and API](https://github.com/D2ubleAA/playwright-worktree/blob/main/docs/API.md) · [Troubleshooting](https://github.com/D2ubleAA/playwright-worktree/blob/main/docs/EVIDENCE.md)
+
+## Same commit, different generated files
+
+Two agents check out the same commit. Both have a clean `git status`. One generates a different `src/generated.ts`, which Git ignores. If the wrong preview arrives **with its own matching manifest**, every byte can check out.
+
+**New in 0.3.0** · Capture the inputs your task expects after code generation. Keep that snapshot separate from the build. With the [Playwright setup below](#quick-start), run these commands from the Vite root. Use your actual source files and a new snapshot path per task.
+
+```sh
+npx playwright-worktree snapshot --input src/main.ts --input src/generated.ts --output .playwright-worktree/task-a.json
+npx playwright-worktree run --expect .playwright-worktree/task-a.json --require-inputs
+```
+
+The run compares the selected files before and after the build. A mismatch stops the default strict run before Chromium starts. Each run produces a compact `receipt.json` that separates the Playwright result, observed build, pinned manifest and selected inputs. Without an independent input snapshot the input status is `unknown`.
+
+[Codex and Claude Code](https://github.com/D2ubleAA/playwright-worktree/blob/main/docs/TASKS.md#codex-and-claude-code) · [GitHub Actions](https://github.com/D2ubleAA/playwright-worktree/blob/main/docs/TASKS.md#github-actions) · [Generated files and privacy](https://github.com/D2ubleAA/playwright-worktree/blob/main/docs/TASKS.md#choosing-inputs) · [Upgrade from 0.2.0](https://github.com/D2ubleAA/playwright-worktree/blob/main/docs/TASKS.md#upgrade-from-020)
 
 ## Could your tests be running against another branch?
 
@@ -151,6 +168,14 @@ Each run writes to `.playwright-worktree/<run-id>/`. Start with `summary.json`, 
 - **Unverified** identifies missing evidence, such as a blocked entry script or a spec without the fixture.
 
 Strict mode blocks mismatches and incomplete verification. Use `run --mode warn` to evaluate coverage in a disposable environment. Keep API-only tests separate.
+
+To check a receipt from the two commands above, replace `RUN_ID` with the ID printed by the CLI.
+
+```sh
+npx playwright-worktree receipt --file .playwright-worktree/RUN_ID/receipt.json --expect .playwright-worktree/task-a.json --require-inputs
+```
+
+A receipt can catch accidental mix-ups. Its digest is unsigned. Keep the task pin and build reference under your control. Read the [receipt contract](https://github.com/D2ubleAA/playwright-worktree/blob/main/docs/TASKS.md#what-a-receipt-proves) before treating a result as a CI gate.
 
 ### Coverage limits
 

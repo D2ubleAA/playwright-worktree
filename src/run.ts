@@ -7,9 +7,17 @@ import type { Runtime } from './config.js';
 import { readManifest, uuid } from './manifest.js';
 import { startPreview, type Preview } from './server.js';
 import { guidance, message, targetURL, verify, type Code, type Status } from './verify.js';
-import type { Summary } from './reporter.js';
+import { checkReport, type Summary } from './reporter.js';
+import { compareExpectation, failure, type Expectation, type Comparison } from './expect.js';
+import type { InputOptions } from './inputs.js';
+import { expectationDigest, receipt } from './receipt.js';
+import { isId } from './manifest.js';
 
 interface RunOptions {
+  inputs?: InputOptions;
+  expect?: Expectation;
+  taskId?: string;
+  requireInputs?: boolean;
   dir?: string;
   url?: string;
   root?: string;
@@ -87,7 +95,7 @@ export async function run(options: RunOptions) {
     (dir && url) ||
     (url && port !== undefined) ||
     Boolean(dir || url) !== Boolean(manifest) ||
-    ((dir || url) && (root || viteConfig))
+    ((dir || url) && (root || viteConfig || options.inputs))
   )
     throw new Error('Choose a fresh Vite build, --dir with --manifest, or --url with --manifest.');
   if (
@@ -101,6 +109,13 @@ export async function run(options: RunOptions) {
       'Run requires a complete reporter session. Set reporters in withWorktree and use --report-dir for output.',
     );
   const id = uuid();
+  const pin = options.expect;
+  const taskId = options.taskId ?? pin?.taskId ?? id;
+  if (!isId(taskId) || (pin && taskId !== pin.taskId))
+    throw new Error('Invalid or different task UUID.');
+  const binding = pin ? expectationDigest(pin) : null;
+  let comparison: Comparison | undefined;
+  let started = false;
   const reportDir = resolve(options.reportDir ?? '.playwright-worktree', id);
   await mkdir(reportDir, { recursive: true });
   const save = (file: string, obj: unknown) =>
@@ -121,8 +136,17 @@ export async function run(options: RunOptions) {
   try {
     const expected = manifest
       ? await readManifest(manifest)
-      : await buildWorktree({ root, viteConfig, outDir: output, manifestPath });
+      : await buildWorktree({ root, viteConfig, outDir: output, manifestPath, inputs: options.inputs });
     buildId = expected.id;
+    comparison = compareExpectation(expected, pin);
+    const reason = failure(comparison, pin, options.requireInputs);
+    console.log(
+      '[playwright-worktree] Reference ' + comparison.reference + ' · inputs ' + comparison.inputs,
+    );
+    if (reason) {
+      console.error('[playwright-worktree] ' + reason + ' — ' + guidance[reason]);
+      if (mode === 'strict' || (options.requireInputs && comparison.inputs !== 'match')) return exit;
+    }
     if (manifest) await writeFile(manifestPath, JSON.stringify(expected), { flag: 'wx' });
     controller.signal.throwIfAborted();
     if (!url) preview = await startPreview({ dir: output, manifest: expected, port });
@@ -139,19 +163,30 @@ export async function run(options: RunOptions) {
       stylesheets: options.stylesheets,
     });
     preflight = check.status;
-    await save('preflight.json', check);
+    await save('preflight.json', { ...check, ...comparison });
     if (check.status !== 'verified') {
       console.error('[playwright-worktree] Preflight ' + check.status + '\n' + message(check));
       if (mode === 'strict') return exit;
     }
-    const testExit = await launch(
-      { url: address.href, manifestPath, reportDir, buildId, mode, stylesheets: options.stylesheets },
-      args,
-      controller.signal,
-    );
+    const session: Runtime = {
+      url: address.href,
+      manifestPath,
+      reportDir,
+      buildId,
+      mode,
+      stylesheets: options.stylesheets,
+      runId: id,
+      taskId,
+      expectationDigest: binding,
+      ...comparison,
+    };
+    started = true;
+    const testExit = await launch(session, args, controller.signal);
     try {
-      browser = JSON.parse(await readFile(join(reportDir, 'browser.json'), 'utf8')) as Summary;
-      if (browser.buildId !== buildId) throw new Error('Unexpected report.');
+      browser = checkReport(
+        JSON.parse(await readFile(join(reportDir, 'browser.json'), 'utf8')),
+        session,
+      );
     } catch {
       throw new Error(
         'Browser report missing. Wrap your final Playwright configuration in withWorktree() and keep its reporters.',
@@ -180,7 +215,29 @@ export async function run(options: RunOptions) {
     } finally {
       process.off('SIGINT', cancel);
       process.off('SIGTERM', cancel);
+      const record = receipt({
+        schema: 1,
+        runId: id,
+        taskId,
+        buildId: buildId ?? null,
+        mode,
+        expectationDigest: binding,
+        manifestDigest: comparison?.manifestDigest ?? null,
+        inputs: comparison?.inputs ?? 'unknown',
+        reference: comparison?.reference ?? 'unknown',
+        inputsRequired: !!(options.requireInputs || pin?.inputs),
+        preflight: preflight ?? 'not-run',
+        browser: browser?.status ?? 'not-run',
+        tests: browser?.tests ?? (started ? 'unknown' : 'not-run'),
+        attempts: browser?.attempts ?? 0,
+        reportDigest: browser?.reportDigest ?? null,
+        exit,
+      });
+      await save('receipt.json', record);
       await save('summary.json', {
+        ...comparison,
+        taskId,
+        receiptDigest: record.receiptDigest,
         schema: 1,
         runId: id,
         buildId,

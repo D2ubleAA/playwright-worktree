@@ -125,11 +125,14 @@ jobs:
             evidence/*/preflight.json
             evidence/*/browser.json
             evidence/*/summary.json
+            evidence/*/receipt.json
 ```
 
 For hosted previews, replace `--dir site` with `--url` and the actual final deployment URL. Keep the independent reference. The preflight uses Node's built-in HTTP client without the browser's login state. A preview must expose the expected HTML and its entry scripts to that client. Use a protected, network-accessible test environment if your production site requires authentication.
 
 ## Worktrees, agents and monorepos
+
+For separate task expectations, see [Codex and Claude Code](TASKS.md#codex-and-claude-code) and [GitHub Actions with a portable pin](TASKS.md#github-actions).
 
 Each execution makes its own output directory and requests a loopback port directly from the OS. There is no check-then-bind race. Fresh builds receive unique identifiers even for two uncommitted changes on the same Git commit. Git itself is optional for everyday use.
 

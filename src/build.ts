@@ -2,6 +2,7 @@ import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { mkdir, readdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { trackInputs, type InputOptions } from './inputs.js';
 import { managedPlugin } from './vite.js';
 import { createManifest, uuid, within, writeManifest, type Manifest } from './manifest.js';
 
@@ -26,6 +27,7 @@ export interface BuildOptions {
   outDir: string;
   manifestPath: string;
   viteConfig?: string;
+  inputs?: InputOptions;
 }
 
 /** Build only into a new or empty directory. Paths are relative to the caller. */
@@ -40,6 +42,7 @@ export async function buildWorktree(options: BuildOptions): Promise<Manifest> {
   const vite: typeof import('vite') = await import(pathToFileURL(resolvePeer('vite', root)).href);
   const id = uuid();
   let base = '/';
+  const finish = options.inputs && (await trackInputs(options.inputs, root));
   await vite.build({
     root,
     configFile: options.viteConfig ? resolve(options.viteConfig) : undefined,
@@ -52,6 +55,7 @@ export async function buildWorktree(options: BuildOptions): Promise<Manifest> {
     ],
   });
   const result = await createManifest(dir, id, base);
+  if (finish) result.inputs = await finish();
   await writeManifest(result, file, dir);
   return result;
 }

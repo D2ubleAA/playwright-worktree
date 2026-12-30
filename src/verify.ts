@@ -1,7 +1,13 @@
+import { compareExpectation, failure, type Expectation, type Comparison } from './expect.js';
 import { digest, inspectDocument, isId, validateManifest, type Manifest } from './manifest.js';
 
 export type Status = 'verified' | 'mismatch' | 'unverified';
 export const guidance = {
+  REFERENCE_MISMATCH: 'Use the manifest pinned by the requesting task.',
+  INPUTS_MISMATCH: 'Rebuild from the requested files and configuration.',
+  INPUTS_UNKNOWN: 'Capture the same input selection independently before the build.',
+  INPUTS_UNSTABLE: 'Finish generating inputs before the build and keep them stable.',
+  WRONG_ATTEMPT: 'Use the original guard attachment from this run and retry.',
   WRONG_ORIGIN: 'Use the preview origin from this run. Check absolute URLs and redirects.',
   WRONG_BUILD: 'Serve the correct build output and check the selected branch.',
   HTML_CHANGED: 'Check the served HTML against the original artifact, including HTML rewrites.',
@@ -23,7 +29,11 @@ export interface Issue {
   resource?: number;
   observedId?: string;
 }
-export interface Evidence {
+export interface Evidence extends Partial<Comparison> {
+  runId?: string;
+  taskId?: string;
+  attemptId?: string;
+  retry?: number;
   schema: 1;
   buildId: string;
   status: Status;
@@ -40,6 +50,8 @@ export interface Target {
   stylesheets?: boolean;
 }
 export interface VerifyOptions extends Target {
+  expect?: Expectation;
+  requireInputs?: boolean;
   timeout?: number;
 }
 
@@ -65,6 +77,8 @@ export function localPath(url: URL, base: string) {
 }
 
 const mismatches = new Set<Code>([
+  'REFERENCE_MISMATCH',
+  'INPUTS_MISMATCH',
   'WRONG_ORIGIN',
   'WRONG_BUILD',
   'HTML_CHANGED',
@@ -237,9 +251,20 @@ export async function verify({
   manifest,
   url,
   stylesheets,
+  expect,
+  requireInputs,
   timeout = 15000,
 }: VerifyOptions): Promise<Evidence> {
   const monitor = new Monitor({ manifest, url, stylesheets });
+  if (expect || requireInputs) {
+    const comparison = compareExpectation(manifest, expect);
+    Object.assign(monitor.result, comparison);
+    const reason = failure(comparison, expect, requireInputs);
+    if (reason) {
+      monitor.issue(reason);
+      return monitor.result;
+    }
+  }
   const signal = AbortSignal.timeout(timeout);
   const read = async (address: string) => {
     const response = await fetch(address, { signal, redirect: 'manual', cache: 'no-store' });

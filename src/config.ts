@@ -1,13 +1,42 @@
+import type { Comparison } from './expect.js';
+import { hash } from './inputs.js';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export interface Runtime {
+export interface Runtime extends Comparison {
+  taskId: string;
+  runId: string;
+  expectationDigest: string | null;
   url: string;
   manifestPath: string;
   reportDir: string;
   buildId: string;
   mode: 'strict' | 'warn';
   stylesheets?: boolean;
+}
+export function attemptId(
+  session: Runtime,
+  test: string,
+  project: string,
+  repeat: number,
+  retry: number,
+  shard?: { current: number; total: number } | null,
+) {
+  return hash([
+    session.runId,
+    session.taskId,
+    session.expectationDigest,
+    session.buildId,
+    session.manifestDigest,
+    session.inputs,
+    session.reference,
+    test,
+    project,
+    repeat,
+    retry,
+    shard?.current,
+    shard?.total,
+  ]);
 }
 export function runtime(): Runtime | undefined {
   const raw = process.env.PLAYWRIGHT_WORKTREE_SESSION;
