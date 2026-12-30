@@ -7,6 +7,7 @@ import { buildWorktree } from './build.js';
 import { demo } from './demo.js';
 import { doctor } from './doctor.js';
 import { readManifest } from './manifest.js';
+import { localMessage } from './local.js';
 import { run } from './run.js';
 import { message, verify } from './verify.js';
 
@@ -22,7 +23,7 @@ Verify the build your browser actually loaded.
   playwright-worktree verify --url URL --manifest FILE [--timeout MS] [--stylesheets] [--json]
   playwright-worktree run [options] [-- Playwright test arguments]
 
-Input options (snapshot, build, fresh run)
+Input options (snapshot, build, fresh run, local checks)
   --input PATH         Repeat for each file relative to --root, after generation
   --git                Include HEAD. Requires an input file and Git
   --checkout           Include the local checkout location in the fingerprint
@@ -31,11 +32,14 @@ Input options (snapshot, build, fresh run)
 
 Verification options (verify, run, receipt)
   --expect FILE        Use an independent snapshot from the requesting task
-  --require-inputs     Require a match, even in warn mode
+  --require-inputs     Require a build input match, even in warn mode
+  --require-local-inputs  Also check the working files before and after verify or run
+                         Require recorded local checks when validating a receipt
+  --local-each-attempt    Check each Playwright attempt too (run or receipt)
   --task-id UUID       Correlate a snapshot, run or receipt with a job (not verify)
 
 Run options
-  --root DIR           Vite project root, defaults to the current directory
+  --root DIR           Vite or local input root, defaults to the current directory
   --vite-config FILE   Vite config for a fresh local build
   --dir DIR            Serve existing output with --manifest FILE
   --url URL            Test an existing HTTP(S) preview with --manifest FILE
@@ -66,15 +70,16 @@ async function main(argv: string[]) {
     return 0;
   }
   const source = ['input', 'git', 'checkout', 'revision'];
-  const check = ['expect', 'require-inputs'];
+  const check = ['expect', 'require-inputs', 'require-local-inputs'];
   const options: Record<string, string[]> = {
     snapshot: ['root', 'output', 'manifest', 'portable', 'task-id', ...source],
-    receipt: ['file', 'task-id', 'digest', 'json', ...check],
+    receipt: ['local-each-attempt', 'file', 'task-id', 'digest', 'json', ...check],
     doctor: ['root', 'config', 'json', 'fail-on-risk'],
     demo: ['browser', 'json', 'inputs'],
     build: [...source, 'root', 'out-dir', 'manifest', 'vite-config'],
-    verify: [...check, 'stylesheets', 'url', 'manifest', 'timeout', 'json'],
+    verify: [...source, 'root', ...check, 'stylesheets', 'url', 'manifest', 'timeout', 'json'],
     run: [
+      'local-each-attempt',
       ...source,
       ...check,
       'task-id',
@@ -110,6 +115,8 @@ async function main(argv: string[]) {
               'checkout',
               'portable',
               'require-inputs',
+              'require-local-inputs',
+              'local-each-attempt',
               'stylesheets',
               'browser',
               'json',
@@ -146,6 +153,8 @@ async function main(argv: string[]) {
   const pinFile = string('expect');
   const expect = pinFile ? await readExpectation(pinFile) : undefined;
   const requireInputs = values['require-inputs'] === true;
+  const requireLocalInputs = values['require-local-inputs'] === true;
+  const localEachAttempt = values['local-each-attempt'] === true;
   const taskId = string('task-id');
   if (command === 'receipt') {
     const file = requireOption('file');
@@ -155,7 +164,14 @@ async function main(argv: string[]) {
     } catch {
       throw new Error('Cannot read a valid worktree receipt.');
     }
-    const ok = verifyReceipt(record, { expect, requireInputs, taskId, receiptDigest: string('digest') });
+    const ok = verifyReceipt(record, {
+      expect,
+      requireInputs,
+      requireLocalInputs,
+      localEachAttempt,
+      taskId,
+      receiptDigest: string('digest'),
+    });
     if (values.json) json({ ok, receipt: record });
     else
       console.log(
@@ -166,17 +182,30 @@ async function main(argv: string[]) {
           ' · build ' +
           record.build +
           ' · inputs ' +
-          record.inputs,
+          record.inputs +
+          (record.local ? ' · ' + localMessage(record.local) : '') +
+          (record.localAttempts
+            ? ' · matching attempts ' + record.localAttempts.match + '/' + record.attempts
+            : ''),
       );
     return ok ? 0 : 2;
   }
   const fresh = command === 'run' && !values.manifest && !values.url && !values.dir;
-  const recipe = fresh ? expect?.selection : undefined;
+  if (
+    command === 'verify' &&
+    !requireLocalInputs &&
+    (root !== undefined || source.some((k) => values[k] !== undefined))
+  )
+    throw new Error('Use --require-local-inputs with --root or input options when verifying a preview.');
+  if (requireLocalInputs && !expect?.inputs)
+    throw new Error('Local checks require --expect with pinned inputs.');
+  const recipe = fresh || requireLocalInputs ? expect?.selection : undefined;
   const files = (values.input as string[] | undefined) ?? recipe?.files;
   const revision = string('revision');
   if (!files && (revision !== undefined || values.git || values.checkout))
     throw new Error('Provide --input to select files.');
-  if (fresh && expect?.inputs && !files) throw new Error('Repeat --input for a portable snapshot.');
+  if ((fresh || requireLocalInputs) && expect?.inputs && !files)
+    throw new Error('Repeat --input for a portable snapshot.');
   const inputs = files
     ? {
         files,
@@ -251,6 +280,9 @@ async function main(argv: string[]) {
   }
   if (command === 'verify') {
     const report = await verify({
+      root,
+      inputs,
+      requireLocalInputs,
       expect,
       requireInputs,
       stylesheets: values.stylesheets === true,
@@ -262,10 +294,11 @@ async function main(argv: string[]) {
     else
       console.log(
         'Preflight ' +
-          report.status +
+          (report.preview ?? report.status) +
           ' · ' +
           report.buildId +
           (report.reference ? ' · reference ' + report.reference + ' · inputs ' + report.inputs : '') +
+          (report.local ? ' · ' + localMessage(report.local) : '') +
           '\n' +
           message(report),
       );
@@ -274,6 +307,8 @@ async function main(argv: string[]) {
   const mode = string('mode') ?? 'strict';
   if (mode !== 'strict' && mode !== 'warn') throw new Error('Choose --mode strict or --mode warn.');
   return run({
+    requireLocalInputs,
+    localEachAttempt,
     inputs,
     expect,
     requireInputs,

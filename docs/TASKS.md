@@ -4,6 +4,8 @@ A test runner can receive build B and the correct manifest for B when a task act
 
 Try `npx playwright-worktree demo --inputs` with only Node.js installed. For a live browser example, complete the [Playwright setup](../README.md#quick-start) first.
 
+[Local files and retries](LOCAL.md) covers the optional `--require-local-inputs` check in 0.4.0. It produces a schema 2 receipt. Commands without the new option keep their schema 1 format.
+
 ## Choosing inputs
 
 Run code generation first. From the Vite root, select the files that matter for this test. Paths use forward slashes and are relative to the selected root. A snapshot file is created exclusively. Use a fresh path for each task.
@@ -137,6 +139,6 @@ if (!ok) process.exitCode = 1;
 
 ## Upgrade from 0.2.0
 
-Upgrade the CLI, fixture and reporter together with `npm install -D playwright-worktree@^0.3.0`. Existing schema 1 manifests and unpinned runs still work. An older build lacks input evidence, so it cannot satisfy `--require-inputs`. Start by collecting a snapshot, then enable input enforcement. Existing generic `demo` output keeps its five checks. Add `--inputs` for the two task controls.
+Upgrade the CLI, fixture and reporter together with `npm install -D playwright-worktree@^0.4.0`. Existing schema 1 manifests and unpinned runs still work. An older build lacks input evidence, so it cannot satisfy `--require-inputs`. Start by collecting a snapshot, then enable input enforcement. Existing generic `demo` output keeps its five checks. Add `--inputs` for the two task controls.
 
 Strict mode blocks mismatched expectations, missing requested evidence and unstable inputs. In warn mode inspect the receipt even when tests pass. `--require-inputs` always blocks an input state other than `match`. Initial configuration and read errors still fail in both modes. Keep the previous workflow when a job has no independent reference. The receipt will report the limits of what could be verified.

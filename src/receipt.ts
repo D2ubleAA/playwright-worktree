@@ -1,10 +1,21 @@
+import {
+  localFields,
+  counts,
+  validCounts,
+  validLocal,
+  type LocalCheck,
+  type LocalCounts,
+} from './local.js';
 import { hash, isDigest, type InputStatus } from './inputs.js';
 import { isId } from './manifest.js';
 import { validateExpectation, type Expectation, type Comparison } from './expect.js';
 import type { Status } from './verify.js';
 
 export interface Receipt {
-  schema: 1;
+  schema: 1 | 2;
+  /** Present only on v2 receipts. Null counts mean run boundaries only. */
+  local?: LocalCheck;
+  localAttempts?: LocalCounts | null;
   runId: string;
   taskId: string;
   buildId: string | null;
@@ -47,7 +58,11 @@ const fields = [
   'reportDigest',
   'exit',
 ] as const;
-const signable = (r: Omit<Receipt, 'receiptDigest'>) => hash(fields.map((k) => r[k]));
+const signable = (r: Omit<Receipt, 'receiptDigest'>) =>
+  hash([
+    ...fields.map((k) => r[k]),
+    ...(r.schema === 2 ? [localFields(r.local!), r.localAttempts ? counts(r.localAttempts) : null] : []),
+  ]);
 const status = (a: string, b: string): Status =>
   a === 'mismatch' || b === 'mismatch'
     ? 'mismatch'
@@ -67,8 +82,19 @@ export function validateReceipt(value: unknown): Receipt {
   if (
     !r ||
     typeof r.inputsRequired !== 'boolean' ||
-    r.schema !== 1 ||
-    Object.keys(r).length !== fields.length + 1 ||
+    (r.schema !== 1 && r.schema !== 2) ||
+    Object.keys(r).length !== fields.length + (r.schema === 2 ? 3 : 1) ||
+    (r.schema === 2 &&
+      (!Object.hasOwn(r, 'local') ||
+        !Object.hasOwn(r, 'localAttempts') ||
+        !r.inputsRequired ||
+        !r.expectationDigest ||
+        !validLocal(r.local) ||
+        (r.localAttempts !== null && !validCounts(r.localAttempts, r.attempts)) ||
+        (r.exit === 0 &&
+          (r.inputs !== 'match' ||
+            r.local.status !== 'match' ||
+            (r.localAttempts && r.localAttempts.match !== r.attempts))))) ||
     !fields.every((k) => Object.hasOwn(r, k)) ||
     !Object.hasOwn(r, 'receiptDigest') ||
     !isId(r.runId) ||
@@ -109,6 +135,8 @@ export interface ReceiptChecks {
   manifestDigest?: string;
   reportDigest?: string;
   requireInputs?: boolean;
+  requireLocalInputs?: boolean;
+  localEachAttempt?: boolean;
 }
 /** Require a successful, fully observed test run. Supply independent pins to establish intent. */
 export function verifyReceipt(value: unknown, checks: ReceiptChecks = {}): boolean {
@@ -124,6 +152,8 @@ export function verifyReceipt(value: unknown, checks: ReceiptChecks = {}): boole
     )
       return false;
     return (
+      (!(checks.requireLocalInputs || checks.localEachAttempt) || r.schema === 2) &&
+      (!checks.localEachAttempt || !!r.localAttempts) &&
       r.exit === 0 &&
       r.tests === 'passed' &&
       r.build === 'verified' &&

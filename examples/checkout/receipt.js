@@ -1,1 +1,1 @@
-export const receipt = 'Order confirmed';
+export const receipt = 'Order confirmed 18';

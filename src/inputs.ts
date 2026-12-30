@@ -103,6 +103,9 @@ async function fileDigest(root: string, file: string, buffer: Buffer) {
   }
 }
 
+export function inputScope(options: InputOptions, files: readonly string[]) {
+  return hash(['inputs-v1', files, !!options.git, !!options.checkout, options.revision !== undefined]);
+}
 export async function fingerprintInputs(options: InputOptions, root = '.'): Promise<Fingerprint> {
   const files = selection(options.files);
   if (
@@ -113,13 +116,7 @@ export async function fingerprintInputs(options: InputOptions, root = '.'): Prom
   const dir = await realpath(root).catch(() => {
     throw new Error('Cannot resolve the input root.');
   });
-  const scope = hash([
-    'inputs-v1',
-    files,
-    !!options.git,
-    !!options.checkout,
-    options.revision !== undefined,
-  ]);
+  const scope = inputScope(options, files);
   const data = createHash('sha256').update(
     JSON.stringify([
       scope,
@@ -145,9 +142,14 @@ export async function fingerprintInputs(options: InputOptions, root = '.'): Prom
   return { scope, digest: data.digest('hex') };
 }
 
-export async function trackInputs(options: InputOptions, root: string) {
+export async function trackInputs(
+  options: InputOptions,
+  root: string,
+  captured?: (before: Fingerprint) => void,
+) {
   const selected = { ...options, files: selection(options.files) };
   const before = await fingerprintInputs(selected, root);
+  captured?.(before);
   return async (): Promise<CapturedInputs> => {
     const after = await fingerprintInputs(selected, root).catch(() => undefined);
     return before.digest === after?.digest ? before : { unstable: true };

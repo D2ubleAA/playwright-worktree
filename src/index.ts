@@ -1,3 +1,4 @@
+export { withLocalInputs, type LocalCheck, type LocalCounts, type LocalOptions } from './local.js';
 export { doctor, type DoctorOptions, type Diagnosis, type Finding } from './doctor.js';
 export { buildWorktree, type BuildOptions } from './build.js';
 export { withWorktree } from './config.js';

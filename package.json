@@ -1,7 +1,7 @@
 {
   "name": "playwright-worktree",
-  "version": "0.3.0",
-  "description": "Run Playwright in parallel Git worktrees. Pin Vite builds and generated inputs, detect stale previews and verify every retry. Zero runtime dependencies.",
+  "version": "0.4.0",
+  "description": "Run Playwright in parallel Git worktrees. Verify Vite previews, local files and generated inputs across test retries. Zero runtime dependencies.",
   "keywords": [
     "playwright",
     "playwright-test",
@@ -29,7 +29,9 @@
     "test-retries",
     "codex",
     "claude-code",
-    "build-manifest"
+    "build-manifest",
+    "worktree-isolation",
+    "preview-verification"
   ],
   "license": "ISC",
   "author": "AlexGF (https://github.com/D2ubleAA)",
@@ -84,8 +86,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "npm run build && npm run test:unit && npm run test:integration",
-    "test:unit": "node --test tests/unit.test.mjs tests/standalone.test.mjs tests/pins.test.mjs",
-    "test:integration": "node --test tests/integration.test.mjs tests/receipts.test.mjs",
+    "test:unit": "node --test tests/unit.test.mjs tests/standalone.test.mjs tests/pins.test.mjs tests/local.test.mjs",
+    "test:integration": "node --test tests/integration.test.mjs tests/receipts.test.mjs tests/local-run.test.mjs",
     "test:pack": "node scripts/pack-test.mjs",
     "test:worktrees": "node tests/worktrees.mjs",
     "demo": "npm run build && node dist/cli.js demo --browser",

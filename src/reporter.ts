@@ -4,6 +4,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { runtime, attemptId, type Runtime } from './config.js';
 import { guidance, type Evidence, type Status, type Code } from './verify.js';
+import { validLocal, counts, emptyCounts, localFields, validCounts, type LocalCounts } from './local.js';
 import { hash, isDigest } from './inputs.js';
 import type { Comparison } from './expect.js';
 
@@ -24,6 +25,7 @@ export interface Summary extends Comparison {
   externalScripts: number;
   stylesheets?: number;
   issues: Partial<Record<Code, number>>;
+  localAttempts?: LocalCounts;
   attemptsDigest: string;
   reportDigest: string;
 }
@@ -53,6 +55,7 @@ function reportDigest(s: Summary) {
     s.stylesheets,
     Object.entries(s.issues).sort(),
     s.attemptsDigest,
+    ...(s.localAttempts ? [counts(s.localAttempts)] : []),
   ]);
 }
 export function checkReport(s: Summary, session: Runtime) {
@@ -78,6 +81,7 @@ export function checkReport(s: Summary, session: Runtime) {
     ].every(count) ||
     s.attempts !== s.verified + s.mismatch + s.unverified ||
     (session.stylesheets && !count(s.stylesheets)) ||
+    (session.localDigest ? !validCounts(s.localAttempts, s.attempts) : s.localAttempts !== undefined) ||
     !isDigest(s.attemptsDigest) ||
     s.reportDigest !== reportDigest(s)
   )
@@ -109,6 +113,7 @@ export default class WorktreeReporter implements Reporter {
     externalScripts: 0,
     ...(this.session.stylesheets ? { stylesheets: 0 } : {}),
     issues: {},
+    ...(this.session.localDigest ? { localAttempts: emptyCounts() } : {}),
     attemptsDigest: '',
     reportDigest: '',
   };
@@ -163,12 +168,14 @@ export default class WorktreeReporter implements Reporter {
       e.issues.some((i) => !i || !Object.hasOwn(guidance, i.code)) ||
       (e.status === 'verified' && (!e.documents || e.issues.length))
     ) {
+      if (s.localAttempts) s.localAttempts.unknown++;
       s.unverified++;
       const reason = files.length ? 'WRONG_ATTEMPT' : 'NO_FIXTURE';
       this.issue(reason);
       this.records.push(hash([id, result.status, reason]));
       return;
     }
+    if (s.localAttempts) s.localAttempts[validLocal(e.local) ? e.local.status : 'unknown']++;
     this.records.push(
       hash([
         id,
@@ -178,6 +185,7 @@ export default class WorktreeReporter implements Reporter {
         e.scripts,
         e.externalScripts,
         e.stylesheets,
+        ...(s.localAttempts ? [validLocal(e.local) ? localFields(e.local) : null] : []),
         e.issues.map((i) => [i.code, i.resource, i.observedId]).sort(),
       ]),
     );

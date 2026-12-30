@@ -13,6 +13,8 @@ export interface Runtime extends Comparison {
   buildId: string;
   mode: 'strict' | 'warn';
   stylesheets?: boolean;
+  /** Digest of a transient, private local input recipe for worker fixtures. */
+  localDigest?: string;
 }
 export function attemptId(
   session: Runtime,
@@ -30,6 +32,7 @@ export function attemptId(
     session.manifestDigest,
     session.inputs,
     session.reference,
+    ...(session.localDigest ? [session.localDigest] : []),
     test,
     project,
     repeat,

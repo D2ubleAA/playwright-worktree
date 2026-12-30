@@ -31,7 +31,7 @@ The demo runs a disposable checkout on loopback. **Node.js 22.12+ is the only re
 
 Two agents check out the same commit. Both have a clean `git status`. One generates a different `src/generated.ts`, which Git ignores. If the wrong preview arrives **with its own matching manifest**, every byte can check out.
 
-**New in 0.3.0** · Capture the inputs your task expects after code generation. Keep that snapshot separate from the build. With the [Playwright setup below](#quick-start), run these commands from the Vite root. Use your actual source files and a new snapshot path per task.
+Capture the inputs your task expects after code generation. Keep that snapshot separate from the build. With the [Playwright setup below](#quick-start), run these commands from the Vite root. Use your actual source files and a new snapshot path per task.
 
 ```sh
 npx playwright-worktree snapshot --input src/main.ts --input src/generated.ts --output .playwright-worktree/task-a.json
@@ -41,6 +41,18 @@ npx playwright-worktree run --expect .playwright-worktree/task-a.json --require-
 The run compares the selected files before and after the build. A mismatch stops the default strict run before Chromium starts. Each run produces a compact `receipt.json` that separates the Playwright result, observed build, pinned manifest and selected inputs. Without an independent input snapshot the input status is `unknown`.
 
 [Codex and Claude Code](https://github.com/D2ubleAA/playwright-worktree/blob/main/docs/TASKS.md#codex-and-claude-code) · [GitHub Actions](https://github.com/D2ubleAA/playwright-worktree/blob/main/docs/TASKS.md#github-actions) · [Generated files and privacy](https://github.com/D2ubleAA/playwright-worktree/blob/main/docs/TASKS.md#choosing-inputs) · [Upgrade from 0.2.0](https://github.com/D2ubleAA/playwright-worktree/blob/main/docs/TASKS.md#upgrade-from-020)
+
+## The browser shows order 18. Your local file says 17.
+
+**New in 0.4.0** · A preview can still be correct after a generator rewrites a file in your worktree. Check your selected files again when the last test finishes. Add `--local-each-attempt` to catch a change that a retry later undoes.
+
+```sh
+npx playwright-worktree run --expect .playwright-worktree/task-a.json --require-local-inputs --local-each-attempt -- --retries=1
+```
+
+With a saved preview, pass `--root` to select the copy you want to compare. The result can say `preview: verified` and `local.status: mismatch` at the same time. The combined check fails. For a remote runner without source files, keep using `--require-inputs`.
+
+[Reproduce the two-copy example, inspect the JSON and check a receipt](https://github.com/D2ubleAA/playwright-worktree/blob/main/docs/LOCAL.md)
 
 ## Could your tests be running against another branch?
 

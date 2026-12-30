@@ -127,10 +127,11 @@ try {
   );
   write(
     'agent.ts',
-    `import {snapshot,verifyReceipt,type Receipt, type Expectation} from 'playwright-worktree';
+    `import {snapshot,verifyReceipt,withLocalInputs,type Receipt, type Expectation} from 'playwright-worktree';
   export async function accept(value:Receipt) {
    const expect:Expectation=await snapshot({inputs:{files:['main.js']},portable:true});
-   return verifyReceipt(value,{expect,requireInputs:true});
+   const {local}=await withLocalInputs({expect,inputs:{files:['main.js']}},()=>42);
+   return local.status==='match' && verifyReceipt(value,{expect,requireLocalInputs:true,localEachAttempt:true});
   }`,
   );
   node(['node_modules/typescript/bin/tsc', '-p', 'tsconfig.json']);
@@ -141,11 +142,30 @@ try {
   );
   node(['node_modules/typescript/bin/tsc', '-p', 'tsconfig.json']);
   run('snapshot', '--input', 'main.js', '--input', 'receipt.js', '--output', 'pin.json');
-  const output = run('run', '--expect', 'pin.json', '--require-inputs', '--', '--project=chromium');
+  const output = run(
+    'run',
+    '--expect',
+    'pin.json',
+    '--require-local-inputs',
+    '--local-each-attempt',
+    '--',
+    '--project=chromium',
+  );
   assert.match(output, /Browser verified/);
   const rec = join('.playwright-worktree', output.match(/Run ([a-f0-9-]{36})/)[1], 'receipt.json');
   assert.equal(
-    JSON.parse(run('receipt', '--file', rec, '--expect', 'pin.json', '--require-inputs', '--json')).ok,
+    JSON.parse(
+      run(
+        'receipt',
+        '--file',
+        rec,
+        '--expect',
+        'pin.json',
+        '--require-local-inputs',
+        '--local-each-attempt',
+        '--json',
+      ),
+    ).ok,
     true,
   );
   console.log(

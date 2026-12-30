@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0 — 2026-12-30
+
+- Compare the current checkout with a trusted task snapshot around a fresh build and test run, a saved preview or an HTTP check. The browser and local files have separate results.
+- Sample each Playwright attempt with `--local-each-attempt` to spot changes that a retry restores. The option adds two reads per attempt.
+- Verify schema 2 receipts with local evidence. Existing runs and schema 1 receipts keep working.
+- Wrap a custom operation with `withLocalInputs`. See [the two-copy example](docs/LOCAL.md). Thanks to mattbaconz for trying it on Windows and reporting the difference.
+
 ## 0.3.0 — 2026-12-30
 
 - Pin generated or tracked files after code generation with `snapshot`. Compare a separately retained input or manifest expectation during `run` and `verify`.

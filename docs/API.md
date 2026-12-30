@@ -42,7 +42,7 @@ npx playwright-worktree snapshot --manifest build.json --output artifact-pin.jso
 
 Select at least one file or pin a trusted manifest. These choices can be combined. `--output` must be a new file. Use `--task-id UUID` for a caller-assigned job or accept the generated UUID. The default private recipe retains relative input names. `--portable` removes the recipe.
 
-`snapshot`, `build` and a fresh `run` accept these input options.
+`snapshot`, `build`, a fresh `run` and commands using `--require-local-inputs` to sample a checkout accept these input options.
 
 | Option          | Meaning                                                                                 |
 | --------------- | --------------------------------------------------------------------------------------- |
@@ -60,6 +60,10 @@ npx playwright-worktree receipt --file receipt.json --expect task.json --require
 ```
 
 Pass `--digest HEX` to check an independently retained receipt digest. The command exits 0 for an accepted run and 2 for a rejection or invalid file. For a well-formed record, `--json` prints `{ ok, receipt }`. See the [complete receipt contract](TASKS.md#what-a-receipt-proves).
+
+### Local input checks
+
+`verify` and `run` accept `--require-local-inputs --expect FILE [--root DIR]`. Add `--local-each-attempt` to `run` for separate readings before and after each Playwright attempt. Both flags on `receipt` require saved evidence and never sample files. See [local checks and schema 2](LOCAL.md).
 
 ### doctor
 
@@ -155,17 +159,19 @@ try {
 
 The root module also exports `InputOptions`, `Fingerprint`, `CapturedInputs`, `InputStatus`, `SnapshotOptions`, `Expectation`, `Comparison`, `Receipt` and `ReceiptChecks`. Set `inputs` to `{ files: ['src/main.ts'], git: true }` on `buildWorktree` or the Vite plugin. `checkout` and `revision` are optional.
 
-| Function                                                    | Contract                                                                                                                                     |
-| ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `fingerprintInputs(options, root?)`                         | Resolves a fingerprint of declared files. Defaults to the current directory.                                                                 |
-| `compareInputs(expected?, actual?)`                         | Returns `match`, `mismatch`, `unknown` or `unstable`.                                                                                        |
-| `snapshot({root?, inputs?, manifest?, taskId?, portable?})` | Resolves a task expectation from inputs, a trusted manifest or both.                                                                         |
-| `writeExpectation(file, pin)`, `readExpectation(file)`      | Create a new private file or load a validated expectation asynchronously.                                                                    |
-| `validateExpectation(value)`                                | Returns a checked expectation or throws.                                                                                                     |
-| `manifestDigest(manifest)`, `expectationDigest(pin)`        | Compute portable digests of the relevant fields. The optional recipe is excluded from the task digest.                                       |
-| `compareExpectation(manifest, pin?)`                        | Returns `{ manifestDigest, reference, inputs }`. No HTTP request.                                                                            |
-| `validateReceipt(value)`                                    | Returns a structurally valid, internally consistent receipt or throws.                                                                       |
-| `verifyReceipt(value, checks?)`                             | Boolean verdict. Optional checks include `expect`, `requireInputs`, `runId`, `taskId`, `receiptDigest`, `reportDigest` and `manifestDigest`. |
+| Function                                                    | Contract                                                                                                                                                                               |
+| ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `fingerprintInputs(options, root?)`                         | Resolves a fingerprint of declared files. Defaults to the current directory.                                                                                                           |
+| `compareInputs(expected?, actual?)`                         | Returns `match`, `mismatch`, `unknown` or `unstable`.                                                                                                                                  |
+| `snapshot({root?, inputs?, manifest?, taskId?, portable?})` | Resolves a task expectation from inputs, a trusted manifest or both.                                                                                                                   |
+| `writeExpectation(file, pin)`, `readExpectation(file)`      | Create a new private file or load a validated expectation asynchronously.                                                                                                              |
+| `validateExpectation(value)`                                | Returns a checked expectation or throws.                                                                                                                                               |
+| `manifestDigest(manifest)`, `expectationDigest(pin)`        | Compute portable digests of the relevant fields. The optional recipe is excluded from the task digest.                                                                                 |
+| `compareExpectation(manifest, pin?)`                        | Returns `{ manifestDigest, reference, inputs }`. No HTTP request.                                                                                                                      |
+| `validateReceipt(value)`                                    | Returns a structurally valid, internally consistent receipt or throws.                                                                                                                 |
+| `verifyReceipt(value, checks?)`                             | Boolean verdict. Optional checks include `expect`, `requireInputs`, `requireLocalInputs`, `localEachAttempt`, `runId`, `taskId`, `receiptDigest`, `reportDigest` and `manifestDigest`. |
+
+With `requireLocalInputs: true`, `verify` accepts a trusted `root` and `inputs` selection. Its result exposes the HTTP status in `preview`, the local readings in `local` and the overall result in `status`. For another operation, `withLocalInputs({ expect, root, inputs }, action)` returns a promise for `{ result, local }`. [Examples](LOCAL.md).
 
 When `verify` receives `expect` or `requireInputs`, it checks that policy before sending HTTP requests. A mismatch or missing required evidence returns a non-verified result with zero documents. See [task examples and compatibility](TASKS.md).
 

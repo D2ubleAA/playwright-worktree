@@ -2,17 +2,20 @@
 
 [Overview](../README.md) · [API](./API.md) · [Workflows](./WORKFLOWS.md)
 
-## Task evidence in 0.3.0
+## Task evidence
 
 Start with [the receipt](TASKS.md#what-a-receipt-proves). A request can pin selected inputs, a particular artifact or both. Unpinned input identity remains unknown. No delivery acknowledgement is inferred from a browser report.
 
-| Code                 | Next step                                                                                           |
-| -------------------- | --------------------------------------------------------------------------------------------------- |
-| `REFERENCE_MISMATCH` | Fetch the manifest and site from the build that the requester pinned.                               |
-| `INPUTS_MISMATCH`    | Compare generated files and the configuration revision with the original task.                      |
-| `INPUTS_UNKNOWN`     | Capture the same input selection on both sides. Check for an older manifest or missing revision.    |
-| `INPUTS_UNSTABLE`    | Complete code generation before building and keep the selected files stable.                        |
-| `WRONG_ATTEMPT`      | Check for duplicate, malformed or misplaced attachments. Upgrade the fixture and reporter together. |
+| Code                    | Next step                                                                                           |
+| ----------------------- | --------------------------------------------------------------------------------------------------- |
+| `LOCAL_INPUTS_MISMATCH` | Verify which worktree you opened. Compare generated files with the task.                            |
+| `LOCAL_INPUTS_UNKNOWN`  | Match file names and options. Check for missing files, links and permission changes.                |
+| `LOCAL_INPUTS_UNSTABLE` | Stop concurrent writes and check the [attempt counts](LOCAL.md).                                    |
+| `REFERENCE_MISMATCH`    | Fetch the manifest and site from the build that the requester pinned.                               |
+| `INPUTS_MISMATCH`       | Compare generated files and the configuration revision with the original task.                      |
+| `INPUTS_UNKNOWN`        | Capture the same input selection on both sides. Check for an older manifest or missing revision.    |
+| `INPUTS_UNSTABLE`       | Complete code generation before building and keep the selected files stable.                        |
+| `WRONG_ATTEMPT`         | Check for duplicate, malformed or misplaced attachments. Upgrade the fixture and reporter together. |
 
 ## What is compared
 

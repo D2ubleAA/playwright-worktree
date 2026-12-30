@@ -2,7 +2,7 @@ import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { mkdir, readdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { trackInputs, type InputOptions } from './inputs.js';
+import { trackInputs, type Fingerprint, type InputOptions } from './inputs.js';
 import { managedPlugin } from './vite.js';
 import { createManifest, uuid, within, writeManifest, type Manifest } from './manifest.js';
 
@@ -32,6 +32,13 @@ export interface BuildOptions {
 
 /** Build only into a new or empty directory. Paths are relative to the caller. */
 export async function buildWorktree(options: BuildOptions): Promise<Manifest> {
+  return buildTracked(options);
+}
+// Let a managed run reuse the exact pre-build observation.
+export async function buildTracked(
+  options: BuildOptions,
+  captured?: (before: Fingerprint) => void,
+): Promise<Manifest> {
   const root = resolve(options.root ?? '.');
   const dir = resolve(options.outDir);
   const file = resolve(options.manifestPath);
@@ -42,7 +49,7 @@ export async function buildWorktree(options: BuildOptions): Promise<Manifest> {
   const vite: typeof import('vite') = await import(pathToFileURL(resolvePeer('vite', root)).href);
   const id = uuid();
   let base = '/';
-  const finish = options.inputs && (await trackInputs(options.inputs, root));
+  const finish = options.inputs && (await trackInputs(options.inputs, root, captured));
   await vite.build({
     root,
     configFile: options.viteConfig ? resolve(options.viteConfig) : undefined,

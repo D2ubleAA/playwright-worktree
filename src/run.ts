@@ -2,14 +2,15 @@ import { spawn, execFile } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { buildWorktree, resolvePeer } from './build.js';
+import { localPlan, readLocal, finishLocal, localMessage, emptyCounts } from './local.js';
+import { buildTracked, resolvePeer } from './build.js';
 import type { Runtime } from './config.js';
 import { readManifest, uuid } from './manifest.js';
 import { startPreview, type Preview } from './server.js';
 import { guidance, message, targetURL, verify, type Code, type Status } from './verify.js';
 import { checkReport, type Summary } from './reporter.js';
 import { compareExpectation, failure, type Expectation, type Comparison } from './expect.js';
-import type { InputOptions } from './inputs.js';
+import { hash, type Fingerprint, type InputOptions } from './inputs.js';
 import { expectationDigest, receipt } from './receipt.js';
 import { isId } from './manifest.js';
 
@@ -18,6 +19,8 @@ interface RunOptions {
   expect?: Expectation;
   taskId?: string;
   requireInputs?: boolean;
+  requireLocalInputs?: boolean;
+  localEachAttempt?: boolean;
   dir?: string;
   url?: string;
   root?: string;
@@ -95,7 +98,7 @@ export async function run(options: RunOptions) {
     (dir && url) ||
     (url && port !== undefined) ||
     Boolean(dir || url) !== Boolean(manifest) ||
-    ((dir || url) && (root || viteConfig || options.inputs))
+    ((dir || url) && (viteConfig || (!options.requireLocalInputs && (root || options.inputs))))
   )
     throw new Error('Choose a fresh Vite build, --dir with --manifest, or --url with --manifest.');
   if (
@@ -113,6 +116,11 @@ export async function run(options: RunOptions) {
   const taskId = options.taskId ?? pin?.taskId ?? id;
   if (!isId(taskId) || (pin && taskId !== pin.taskId))
     throw new Error('Invalid or different task UUID.');
+  if (options.localEachAttempt && !options.requireLocalInputs)
+    throw new Error('Use --local-each-attempt with --require-local-inputs.');
+  const plan = options.requireLocalInputs ? localPlan(pin, root, options.inputs) : undefined;
+  const requireInputs = !!(options.requireInputs || plan);
+  let before: Fingerprint | undefined;
   const binding = pin ? expectationDigest(pin) : null;
   let comparison: Comparison | undefined;
   let started = false;
@@ -133,19 +141,27 @@ export async function run(options: RunOptions) {
   process.on('SIGINT', cancel);
   process.on('SIGTERM', cancel);
   console.log('[playwright-worktree] Run ' + id);
-  try {
+  const execute = async () => {
+    if (plan && manifest) before = await readLocal(plan);
     const expected = manifest
       ? await readManifest(manifest)
-      : await buildWorktree({ root, viteConfig, outDir: output, manifestPath, inputs: options.inputs });
+      : await buildTracked(
+          { root, viteConfig, outDir: output, manifestPath, inputs: plan?.inputs ?? options.inputs },
+          plan
+            ? (first) => {
+                before = first;
+              }
+            : undefined,
+        );
     buildId = expected.id;
     comparison = compareExpectation(expected, pin);
-    const reason = failure(comparison, pin, options.requireInputs);
+    const reason = failure(comparison, pin, requireInputs);
     console.log(
       '[playwright-worktree] Reference ' + comparison.reference + ' · inputs ' + comparison.inputs,
     );
     if (reason) {
       console.error('[playwright-worktree] ' + reason + ' — ' + guidance[reason]);
-      if (mode === 'strict' || (options.requireInputs && comparison.inputs !== 'match')) return exit;
+      if (mode === 'strict' || (requireInputs && comparison.inputs !== 'match')) return exit;
     }
     if (manifest) await writeFile(manifestPath, JSON.stringify(expected), { flag: 'wx' });
     controller.signal.throwIfAborted();
@@ -168,7 +184,14 @@ export async function run(options: RunOptions) {
       console.error('[playwright-worktree] Preflight ' + check.status + '\n' + message(check));
       if (mode === 'strict') return exit;
     }
+    let localDigest: string | undefined;
+    if (plan && options.localEachAttempt) {
+      const privatePlan = JSON.stringify(plan);
+      await writeFile(manifestPath + '.local', privatePlan, { flag: 'wx', mode: 0o600 });
+      localDigest = hash(privatePlan);
+    }
     const session: Runtime = {
+      localDigest,
       url: address.href,
       manifestPath,
       reportDir,
@@ -206,8 +229,10 @@ export async function run(options: RunOptions) {
     );
     for (const code of Object.keys(browser.issues) as Code[])
       console.error(code + ' — ' + guidance[code]);
-    exit = mode === 'strict' && browser.status !== 'verified' ? 2 : testExit;
-    return exit;
+    return mode === 'strict' && browser.status !== 'verified' ? 2 : testExit;
+  };
+  try {
+    exit = await execute();
   } finally {
     try {
       await preview?.close();
@@ -215,8 +240,30 @@ export async function run(options: RunOptions) {
     } finally {
       process.off('SIGINT', cancel);
       process.off('SIGTERM', cancel);
+      const local = plan ? await finishLocal(plan, before) : undefined;
+      const localAttempts = options.localEachAttempt ? (browser?.localAttempts ?? emptyCounts()) : null;
+      if (local) {
+        console.log('[playwright-worktree] ' + localMessage(local));
+        if (localAttempts)
+          console.log(
+            '[playwright-worktree] Local attempts · ' +
+              localAttempts.match +
+              ' matched · ' +
+              localAttempts.mismatch +
+              ' differed · ' +
+              localAttempts.unstable +
+              ' changed · ' +
+              localAttempts.unknown +
+              ' unknown',
+          );
+        const failed =
+          local.status !== 'match' ||
+          (localAttempts && (!browser?.attempts || localAttempts.match !== browser.attempts));
+        if (failed && exit === 0) exit = 2;
+      }
       const record = receipt({
-        schema: 1,
+        schema: local ? 2 : 1,
+        ...(local ? { local, localAttempts } : {}),
         runId: id,
         taskId,
         buildId: buildId ?? null,
@@ -225,7 +272,7 @@ export async function run(options: RunOptions) {
         manifestDigest: comparison?.manifestDigest ?? null,
         inputs: comparison?.inputs ?? 'unknown',
         reference: comparison?.reference ?? 'unknown',
-        inputsRequired: !!(options.requireInputs || pin?.inputs),
+        inputsRequired: !!(requireInputs || pin?.inputs),
         preflight: preflight ?? 'not-run',
         browser: browser?.status ?? 'not-run',
         tests: browser?.tests ?? (started ? 'unknown' : 'not-run'),
@@ -238,7 +285,8 @@ export async function run(options: RunOptions) {
         ...comparison,
         taskId,
         receiptDigest: record.receiptDigest,
-        schema: 1,
+        schema: record.schema,
+        ...(local ? { local, localAttempts } : {}),
         runId: id,
         buildId,
         mode,
@@ -254,4 +302,5 @@ export async function run(options: RunOptions) {
       );
     }
   }
+  return exit;
 }

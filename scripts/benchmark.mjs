@@ -31,7 +31,7 @@ try {
         const stop = kind === 'observed' ? observeContext(context, target) : null;
         await page.goto(preview.url);
         await page.getByRole('button').click();
-        await page.getByText('Order confirmed').waitFor();
+        await page.getByText('Order confirmed 18').waitFor();
         if (stop) assert.equal((await stop()).status, 'verified');
         if (i) samples[kind].push(performance.now() - t);
       } finally {

@@ -1,3 +1,6 @@
+import { readFile } from 'node:fs/promises';
+import { hash } from './inputs.js';
+import { readLocal, finishLocal, type Plan } from './local.js';
 import { test as base, type BrowserContext, type Response } from '@playwright/test';
 import { runtime, attemptId } from './config.js';
 import { readManifest, manifestDigest } from './manifest.js';
@@ -52,6 +55,17 @@ export const test = base.extend<{ worktreeGuard: void }>({
       const manifest = await readManifest(session.manifestPath);
       if (manifest.id !== session.buildId || manifestDigest(manifest) !== session.manifestDigest)
         throw new Error('The build reference changed during this run.');
+      let plan: Plan | undefined;
+      if (session.localDigest) {
+        try {
+          const source = await readFile(session.manifestPath + '.local', 'utf8');
+          if (hash(source) !== session.localDigest) throw new Error();
+          plan = JSON.parse(source);
+        } catch {
+          throw new Error('Cannot read the original local input selection for this attempt.');
+        }
+      }
+      const before = plan && (await readLocal(plan));
       const stop = observeContext(context, {
         manifest,
         url: session.url,
@@ -61,6 +75,7 @@ export const test = base.extend<{ worktreeGuard: void }>({
         await use();
       } finally {
         const evidence = await stop();
+        if (plan) evidence.local = await finishLocal(plan, before);
         const { runId, taskId, manifestDigest: pin, inputs, reference } = session;
         Object.assign(evidence, {
           runId,

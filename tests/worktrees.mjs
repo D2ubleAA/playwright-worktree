@@ -171,6 +171,20 @@ test('a task rejects both swapped build and manifest on clean HEAD twins with ig
     manifestPath = join(base, 'manifest.json');
   const B = await buildWorktree({ root: b, outDir, manifestPath, inputs });
   assert.equal(compareExpectation(B, pin).inputs, 'mismatch');
+  const served = await startPreview({ dir: outDir, manifest: B });
+  try {
+    const requested = await snapshot({ root: b, inputs, portable: true });
+    const preview = { url: served.url, manifest: B, expect: requested, requireInputs: true };
+    assert.equal((await verify(preview)).status, 'verified');
+    const original = await verify({ ...preview, requireLocalInputs: true, root: a, inputs });
+    const candidate = await verify({ ...preview, requireLocalInputs: true, root: b, inputs });
+    assert.equal(original.preview, 'verified');
+    assert.equal(original.local.status, 'mismatch');
+    assert.equal(candidate.status, 'verified');
+    assert.equal(candidate.local.status, 'match');
+  } finally {
+    await served.close();
+  }
   const args = ['run', '--dir', outDir, '--manifest', manifestPath];
   const unpinned = await cli(a, args);
   assert.equal(unpinned.code, 0, unpinned.stdout + unpinned.stderr);
@@ -191,7 +205,8 @@ test('a task rejects both swapped build and manifest on clean HEAD twins with ig
     '--input',
     'main.js',
     '--git',
-    '--require-inputs',
+    '--require-local-inputs',
+    '--local-each-attempt',
   ]);
   assert.equal(next.code, 0, next.stdout + next.stderr);
   assert.ok(verifyReceipt(await json(join(runFolder(a, next), 'receipt.json')), { expect: pin }));

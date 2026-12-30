@@ -1,8 +1,13 @@
+import { localPlan, readLocal, finishLocal, type LocalCheck } from './local.js';
+import type { InputOptions } from './inputs.js';
 import { compareExpectation, failure, type Expectation, type Comparison } from './expect.js';
 import { digest, inspectDocument, isId, validateManifest, type Manifest } from './manifest.js';
 
 export type Status = 'verified' | 'mismatch' | 'unverified';
 export const guidance = {
+  LOCAL_INPUTS_MISMATCH: 'Check the selected checkout against the original task snapshot.',
+  LOCAL_INPUTS_UNKNOWN: 'Check the local root, file selection and original input options.',
+  LOCAL_INPUTS_UNSTABLE: 'The local inputs changed between observations. Retry with stable files.',
   REFERENCE_MISMATCH: 'Use the manifest pinned by the requesting task.',
   INPUTS_MISMATCH: 'Rebuild from the requested files and configuration.',
   INPUTS_UNKNOWN: 'Capture the same input selection independently before the build.',
@@ -30,6 +35,9 @@ export interface Issue {
   observedId?: string;
 }
 export interface Evidence extends Partial<Comparison> {
+  /** HTTP result before applying the optional local requirement. */
+  preview?: Status | 'not-run';
+  local?: LocalCheck;
   runId?: string;
   taskId?: string;
   attemptId?: string;
@@ -52,6 +60,9 @@ export interface Target {
 export interface VerifyOptions extends Target {
   expect?: Expectation;
   requireInputs?: boolean;
+  requireLocalInputs?: boolean;
+  root?: string;
+  inputs?: InputOptions;
   timeout?: number;
 }
 
@@ -77,6 +88,7 @@ export function localPath(url: URL, base: string) {
 }
 
 const mismatches = new Set<Code>([
+  'LOCAL_INPUTS_MISMATCH',
   'REFERENCE_MISMATCH',
   'INPUTS_MISMATCH',
   'WRONG_ORIGIN',
@@ -253,16 +265,39 @@ export async function verify({
   stylesheets,
   expect,
   requireInputs,
+  requireLocalInputs,
+  root,
+  inputs,
   timeout = 15000,
 }: VerifyOptions): Promise<Evidence> {
   const monitor = new Monitor({ manifest, url, stylesheets });
+  if (!requireLocalInputs && (root !== undefined || inputs !== undefined))
+    throw new Error('Set requireLocalInputs to check a local root or input selection.');
+  const plan = requireLocalInputs ? localPlan(expect, root, inputs) : undefined;
+  const before = plan && (await readLocal(plan));
+  async function complete(preview?: Status) {
+    if (plan) {
+      const local = await finishLocal(plan, before);
+      monitor.result.preview = preview ?? 'not-run';
+      monitor.result.local = local;
+      if (local.status !== 'match')
+        monitor.issue(
+          local.status === 'mismatch'
+            ? 'LOCAL_INPUTS_MISMATCH'
+            : local.status === 'unstable'
+              ? 'LOCAL_INPUTS_UNSTABLE'
+              : 'LOCAL_INPUTS_UNKNOWN',
+        );
+    }
+    return monitor.result;
+  }
   if (expect || requireInputs) {
     const comparison = compareExpectation(manifest, expect);
     Object.assign(monitor.result, comparison);
     const reason = failure(comparison, expect, requireInputs);
     if (reason) {
       monitor.issue(reason);
-      return monitor.result;
+      return complete();
     }
   }
   const signal = AbortSignal.timeout(timeout);
@@ -279,5 +314,5 @@ export async function verify({
   await Promise.all(
     assets.map(({ address, style }) => monitor.asset(page, address, () => read(address), style)),
   );
-  return monitor.finish();
+  return complete(monitor.finish().status);
 }
