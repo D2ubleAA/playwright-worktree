@@ -1,7 +1,8 @@
 {
   "name": "playwright-worktree",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Run Playwright in parallel Git worktrees. Verify Vite previews, local files and generated inputs across test retries. Zero runtime dependencies.",
+  "funding": "https://github.com/sponsors/D2ubleAA",
   "keywords": [
     "playwright",
     "playwright-test",

@@ -196,3 +196,9 @@ The reference must come from the intended build. HTML must be byte-identical aft
 [Error codes and coverage](https://github.com/D2ubleAA/playwright-worktree/blob/main/docs/EVIDENCE.md) · [TypeScript API](https://github.com/D2ubleAA/playwright-worktree/blob/main/docs/API.md) · [Report an issue](https://github.com/D2ubleAA/playwright-worktree/issues) · [Contributing](https://github.com/D2ubleAA/playwright-worktree/blob/main/CONTRIBUTING.md) · [Changelog](https://github.com/D2ubleAA/playwright-worktree/blob/main/CHANGELOG.md)
 
 Independent ISC-licensed project by [AlexGF](https://github.com/D2ubleAA). Unaffiliated with Microsoft and the Vite team.
+
+---
+
+If this saved you an afternoon debugging the wrong build, you can buy me a coffee. ☕
+
+[![Sponsor Alex on GitHub](https://raw.githubusercontent.com/D2ubleAA/D2ubleAA/main/assets/sponsor.svg)](https://github.com/sponsors/D2ubleAA)
